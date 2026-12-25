@@ -1,6 +1,7 @@
 mod components;
 mod dialogs;
 mod history;
+mod logo;
 mod receive;
 mod send;
 mod settings;

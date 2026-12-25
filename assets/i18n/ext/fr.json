@@ -1,7 +1,7 @@
 {
   "app": {
-    "starting": "Démarrage de LocalSend…",
-    "startFailed": "Impossible de démarrer LocalSend",
+    "starting": "Démarrage de R&A Velocity Send…",
+    "startFailed": "Impossible de démarrer R&A Velocity Send",
     "engineStopped": "Le moteur de transfert s’est arrêté.",
     "dismiss": "Ignorer",
     "serverOn": "{scheme} sur le port {port}",
@@ -38,7 +38,7 @@
     "connect": "Connecter",
     "connecting": "Connexion à {host}, port {port}…",
     "answered": "{peer} a répondu et figure dans la liste.",
-    "noDevices": "Aucun appareil. Ouvrez LocalSend sur l’autre appareil, lancez une analyse ou saisissez son adresse.",
+    "noDevices": "Aucun appareil. Ouvrez R&A Velocity Send (ou une application compatible LocalSend) sur l’autre appareil, lancez une analyse ou saisissez son adresse.",
     "favorite": "Favori",
     "sending": "Envoi…",
     "send": "Envoyer",

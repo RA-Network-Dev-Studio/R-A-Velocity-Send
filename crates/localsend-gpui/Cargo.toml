@@ -1,13 +1,13 @@
 [package]
 name = "localsend-gpui"
-description = "Native LocalSend desktop application"
+description = "R&A Velocity Send native desktop application"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
 
 [[bin]]
-name = "localsend"
+name = "ra-velocity-send"
 path = "src/main.rs"
 
 [dependencies]

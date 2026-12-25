@@ -1,7 +1,7 @@
 {
   "app": {
-    "starting": "正在启动 LocalSend…",
-    "startFailed": "LocalSend 无法启动",
+    "starting": "正在启动 R&A Velocity Send…",
+    "startFailed": "R&A Velocity Send 无法启动",
     "engineStopped": "传输引擎已停止。",
     "dismiss": "忽略",
     "serverOn": "{scheme}，端口 {port}",
@@ -38,7 +38,7 @@
     "connect": "连接",
     "connecting": "正在连接 {host}，端口 {port}…",
     "answered": "{peer} 已响应并加入列表。",
-    "noDevices": "暂无设备。请在另一台设备上打开 LocalSend、扫描或输入其地址。",
+    "noDevices": "暂无设备。请在另一台设备上打开 R&A Velocity Send（或兼容 LocalSend 的应用）、扫描或输入其地址。",
     "favorite": "收藏",
     "sending": "发送中…",
     "send": "发送",

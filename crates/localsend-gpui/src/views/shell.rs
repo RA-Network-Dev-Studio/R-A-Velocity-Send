@@ -1,11 +1,12 @@
 //! The window: navigation beside (or, when narrow, above) the current screen.
 
 use super::components::{ButtonKind, button, on_click};
+use super::logo::logo;
 use super::send::{self, Inputs};
 use super::settings::{self, SettingsInputs};
 use super::{dialogs, history, receive};
 use crate::app::{AppModel, Connection, Tab, pin_request};
-use crate::i18n::{Lang, tr, trf};
+use crate::i18n::{APP_NAME, Lang, tr, trf};
 use crate::theme::Theme;
 use gpui::{
     AnyElement, Context, Entity, ExternalPaths, FocusHandle, FontWeight, Window, div, prelude::*,
@@ -261,10 +262,19 @@ fn navigation(
         .on_click(on_click(model, move |m, cx| m.set_theme(next, cx)));
 
     let title = div()
-        .text_lg()
-        .font_weight(FontWeight::BOLD)
-        .text_color(theme.accent)
-        .child("LocalSend");
+        .flex()
+        .items_center()
+        .gap_2()
+        .min_w_0()
+        .child(logo(theme.dark, px(36.)))
+        .child(
+            div()
+                .min_w_0()
+                .text_sm()
+                .font_weight(FontWeight::BOLD)
+                .text_color(theme.accent)
+                .child(APP_NAME),
+        );
 
     let nav = div()
         .flex_none()
@@ -290,12 +300,12 @@ fn navigation(
             .into_any_element()
     } else {
         nav.flex_col()
-            .w(px(200.))
+            .w(px(220.))
             .h_full()
             .gap_1()
             .p_3()
             .border_r_1()
-            .child(div().px_3().pb_3().child(title))
+            .child(div().px_1().pb_3().child(title))
             .children(tabs)
             .child(div().flex_1())
             .child(div().px_1().pb_2().child(badge))

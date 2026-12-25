@@ -261,9 +261,7 @@ fn choice(
     };
     button(id, text, kind, theme)
         .debug_selector(move || id.to_string())
-        .on_click(on_click(model, move |m, cx| {
-            m.change_settings(&change, cx)
-        }))
+        .on_click(on_click(model, move |m, cx| m.change_settings(&change, cx)))
         .into_any_element()
 }
 
@@ -284,9 +282,7 @@ fn toggle(
         .cursor_pointer()
         .child(checkbox(checked, theme))
         .child(div().min_w_0().text_sm().child(text))
-        .on_click(on_click(model, move |m, cx| {
-            m.change_settings(&change, cx)
-        }))
+        .on_click(on_click(model, move |m, cx| m.change_settings(&change, cx)))
 }
 
 pub fn screen(
@@ -325,13 +321,17 @@ fn general(
     let lang = state.lang();
     let settings = &snapshot.settings;
 
-    let save = button("save-alias", tr(lang, "general.save"), ButtonKind::Primary, theme).on_click(
-        {
-            let input = inputs.alias.clone();
-            let model = model.clone();
-            move |_, _, cx| save_alias(&input, &model, cx)
-        },
-    );
+    let save = button(
+        "save-alias",
+        tr(lang, "general.save"),
+        ButtonKind::Primary,
+        theme,
+    )
+    .on_click({
+        let input = inputs.alias.clone();
+        let model = model.clone();
+        move |_, _, cx| save_alias(&input, &model, cx)
+    });
 
     let kinds = [
         (DeviceKind::Desktop, "type-desktop", "app.badge.desktop"),
@@ -401,12 +401,7 @@ fn general(
         })
 }
 
-fn languages(
-    state: &AppModel,
-    settings: &Settings,
-    model: &Entity<AppModel>,
-    theme: Theme,
-) -> Div {
+fn languages(state: &AppModel, settings: &Settings, model: &Entity<AppModel>, theme: Theme) -> Div {
     let lang = state.lang();
     let system = tr(lang, "settingsTab.general.languageOptions.system");
     let current = match &settings.locale {
@@ -437,18 +432,19 @@ fn languages(
             } else {
                 ButtonKind::Secondary
             };
-            button(("language", index), name, kind, theme).on_click(on_click(model, move |m, cx| {
-                m.toggle_languages(cx);
-                m.change_settings(|s| s.locale = code.map(str::to_string), cx);
-            }))
+            button(("language", index), name, kind, theme).on_click(on_click(
+                model,
+                move |m, cx| {
+                    m.toggle_languages(cx);
+                    m.change_settings(|s| s.locale = code.map(str::to_string), cx);
+                },
+            ))
         };
         let others = LANGUAGES
             .iter()
             .enumerate()
             .map(|(i, &(code, name))| entry(i + 1, Some(code), name));
-        row()
-            .child(entry(0, None, system))
-            .children(others)
+        row().child(entry(0, None, system)).children(others)
     });
 
     div()
@@ -532,7 +528,13 @@ fn receiving(
     });
 
     let has_pin = settings.receive_pin.as_ref().is_some_and(|p| !p.is_empty());
-    let set_pin = button("set-pin", tr(lang, "general.save"), ButtonKind::Primary, theme).on_click({
+    let set_pin = button(
+        "set-pin",
+        tr(lang, "general.save"),
+        ButtonKind::Primary,
+        theme,
+    )
+    .on_click({
         let input = inputs.pin.clone();
         let model = model.clone();
         move |_, _, cx| save_pin(&input, &model, cx)
@@ -558,7 +560,14 @@ fn receiving(
         .child(row().children(modes))
         .child(label(tr(lang, "settingsTab.receive.requirePin"), theme))
         .child(note(
-            tr(lang, if has_pin { "app.pinSet" } else { "app.pinNotSet" }),
+            tr(
+                lang,
+                if has_pin {
+                    "app.pinSet"
+                } else {
+                    "app.pinNotSet"
+                },
+            ),
             theme,
         ))
         .child(
@@ -599,14 +608,19 @@ fn network(
             .child(label(tr(lang, key), theme))
             .child(row().child(Field(input.clone(), name, theme)))
     };
-    let apply = button("apply-network", tr(lang, "app.apply"), ButtonKind::Primary, theme)
-        .debug_selector(|| "apply-network".to_string())
-        .on_click({
-            let fields = [&inputs.port, &inputs.group, &inputs.allow, &inputs.block]
-                .map(|field| field.clone());
-            let model = model.clone();
-            move |_, _, cx| apply_network(&fields, &model, cx)
-        });
+    let apply = button(
+        "apply-network",
+        tr(lang, "app.apply"),
+        ButtonKind::Primary,
+        theme,
+    )
+    .debug_selector(|| "apply-network".to_string())
+    .on_click({
+        let fields =
+            [&inputs.port, &inputs.group, &inputs.allow, &inputs.block].map(|field| field.clone());
+        let model = model.clone();
+        move |_, _, cx| apply_network(&fields, &model, cx)
+    });
     let fingerprint = snapshot.fingerprint.clone();
     let copy_label = if state.ui.copied == Some(Copied::Fingerprint) {
         "app.copied"
@@ -639,13 +653,11 @@ fn network(
         .child(note(tr(lang, "app.restartNote"), theme))
         // The whole value, broken into lines: it has no spaces to wrap at.
         .child(label("SHA-256", theme))
-        .children(
-            snapshot
-                .fingerprint
-                .as_bytes()
-                .chunks(32)
-                .map(|line| div().text_xs().child(String::from_utf8_lossy(line).into_owned())),
-        )
+        .children(snapshot.fingerprint.as_bytes().chunks(32).map(|line| {
+            div()
+                .text_xs()
+                .child(String::from_utf8_lossy(line).into_owned())
+        }))
         .child(row().child(copy))
 }
 
@@ -658,7 +670,10 @@ mod tests {
         assert_eq!(parse_port(" 53317 "), Some(53317));
         assert_eq!(parse_port("0"), None);
         assert_eq!(parse_port("65536"), None);
-        assert_eq!(parse_group("224.0.0.167"), Some(Ipv4Addr::new(224, 0, 0, 167)));
+        assert_eq!(
+            parse_group("224.0.0.167"),
+            Some(Ipv4Addr::new(224, 0, 0, 167))
+        );
         assert_eq!(parse_group("192.168.1.1"), None);
         assert_eq!(parse_patterns(" , "), None);
         assert_eq!(

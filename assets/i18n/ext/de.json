@@ -1,7 +1,7 @@
 {
   "app": {
-    "starting": "LocalSend wird gestartet…",
-    "startFailed": "LocalSend konnte nicht gestartet werden",
+    "starting": "R&A Velocity Send wird gestartet…",
+    "startFailed": "R&A Velocity Send konnte nicht gestartet werden",
     "engineStopped": "Die Übertragungs-Engine wurde beendet.",
     "dismiss": "Ausblenden",
     "serverOn": "{scheme} auf Port {port}",
@@ -38,7 +38,7 @@
     "connect": "Verbinden",
     "connecting": "Verbinde mit {host}, Port {port}…",
     "answered": "{peer} hat geantwortet und steht in der Liste.",
-    "noDevices": "Noch keine Geräte. Öffne LocalSend auf dem anderen Gerät, suche oder gib seine Adresse ein.",
+    "noDevices": "Noch keine Geräte. Öffne R&A Velocity Send (oder eine LocalSend-kompatible App) auf dem anderen Gerät, suche oder gib seine Adresse ein.",
     "favorite": "Favorit",
     "sending": "Wird gesendet…",
     "send": "Senden",

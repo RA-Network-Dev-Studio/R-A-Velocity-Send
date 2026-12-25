@@ -1,7 +1,7 @@
 {
   "app": {
-    "starting": "LocalSend בהפעלה…",
-    "startFailed": "לא ניתן להפעיל את LocalSend",
+    "starting": "R&A Velocity Send בהפעלה…",
+    "startFailed": "לא ניתן להפעיל את R&A Velocity Send",
     "engineStopped": "מנוע ההעברות נעצר.",
     "dismiss": "סגירה",
     "serverOn": "{scheme} בפתחה {port}",
@@ -38,7 +38,7 @@
     "connect": "התחברות",
     "connecting": "מתחבר אל {host} בפתחה {port}…",
     "answered": "{peer} ענה ומופיע ברשימה.",
-    "noDevices": "עדיין אין מכשירים. יש לפתוח את LocalSend במכשיר השני, לסרוק או להזין את כתובתו.",
+    "noDevices": "עדיין אין מכשירים. יש לפתוח את R&A Velocity Send (או אפליקציה תואמת LocalSend) במכשיר השני, לסרוק או להזין את כתובתו.",
     "favorite": "מועדף",
     "sending": "שולח…",
     "send": "שליחה",

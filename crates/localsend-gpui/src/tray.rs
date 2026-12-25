@@ -35,12 +35,14 @@ pub use platform::Tray;
 fn icon() -> anyhow::Result<(Vec<u8>, u32, u32)> {
     use anyhow::Context as _;
 
-    let bytes: &[u8] = include_bytes!("../../../assets/img/logo-32.png");
+    let bytes: &[u8] = include_bytes!("../../../assets/img/tray-32.png");
     let mut decoder = png::Decoder::new(std::io::Cursor::new(bytes));
     // Expands the palette and its transparency.
     decoder.set_transformations(png::Transformations::normalize_to_color8());
     let mut reader = decoder.read_info()?;
-    let size = reader.output_buffer_size().context("the icon is too large")?;
+    let size = reader
+        .output_buffer_size()
+        .context("the icon is too large")?;
     let mut data = vec![0; size];
     let info = reader.next_frame(&mut data)?;
     data.truncate(info.buffer_size());
@@ -82,18 +84,18 @@ mod platform {
 
     impl ksni::Tray for Item {
         fn id(&self) -> String {
-            "localsend-rs".into()
+            "ra-velocity-send".into()
         }
 
         fn title(&self) -> String {
-            "LocalSend".into()
+            crate::i18n::APP_NAME.into()
         }
 
         fn icon_pixmap(&self) -> Vec<ksni::Icon> {
             self.icon.clone()
         }
 
-        fn activate(&mut self, _x: i32, _y: i32) {
+        fn activate(&mut self, _x: i32, _y: i32, _token: Option<String>) {
             self.act(TrayAction::ToggleWindow);
         }
 
@@ -183,6 +185,7 @@ mod platform {
 #[cfg(any(target_os = "windows", target_os = "macos"))]
 mod platform {
     use super::{Menu, TrayAction, UnboundedSender, icon};
+    use std::sync::Arc;
     use tray_icon::menu::{
         CheckMenuItem, Menu as NativeMenu, MenuEvent, MenuItem, PredefinedMenuItem,
     };
@@ -219,7 +222,7 @@ mod platform {
                 &PredefinedMenuItem::separator(),
                 &quit,
             ])?;
-            MenuEvent::set_event_handler(Some(std::sync::Arc::new(move |event: MenuEvent| {
+            MenuEvent::set_event_handler(Some(Arc::new(move |event: MenuEvent| {
                 let action = match event.id.0.as_str() {
                     "window" => TrayAction::ToggleWindow,
                     "quick-save" => TrayAction::ToggleQuickSave,
@@ -230,7 +233,7 @@ mod platform {
             })));
             let (rgba, width, height) = icon()?;
             let icon = TrayIconBuilder::new()
-                .with_tooltip("LocalSend")
+                .with_tooltip(crate::i18n::APP_NAME)
                 .with_icon(Icon::from_rgba(rgba, width, height)?)
                 .with_menu(Box::new(native))
                 .build()?;

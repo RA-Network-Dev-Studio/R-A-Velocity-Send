@@ -1,6 +1,7 @@
 //! The Receive screen: what is happening now, above who this device is.
 
 use super::components::{ButtonKind, button, card, on_click};
+use super::logo::logo;
 use super::transfers;
 use crate::app::{AppModel, Copied, Message};
 use crate::format;
@@ -135,7 +136,8 @@ fn identity(
 
     card(theme)
         .items_center()
-        .py_8()
+        .py_6()
+        .child(logo(theme.dark, px(88.)))
         .child(div().text_color(theme.muted).child(headline))
         .child(
             div()

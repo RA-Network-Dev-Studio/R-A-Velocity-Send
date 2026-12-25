@@ -11,7 +11,7 @@ pub struct AppPaths {
 }
 
 impl AppPaths {
-    const APP_DIR: &'static str = "localsend-rs";
+    const APP_DIR: &'static str = "ra-velocity-send";
 
     /// The platform's standard directories, or `None` when the OS reports no
     /// home directory.

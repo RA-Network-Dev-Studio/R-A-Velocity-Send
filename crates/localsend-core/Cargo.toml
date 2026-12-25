@@ -1,6 +1,6 @@
 [package]
 name = "localsend-core"
-description = "Headless LocalSend engine: protocol v2, discovery, TLS, transfers and persistence"
+description = "Headless R&A Velocity Send engine: LocalSend protocol v2, discovery, TLS, transfers and persistence"
 version.workspace = true
 edition = "2021" # the protocol modules were written for 2021
 license.workspace = true

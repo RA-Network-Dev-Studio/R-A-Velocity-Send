@@ -56,11 +56,11 @@ impl Desktop {
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
             titlebar: Some(TitlebarOptions {
-                title: Some("LocalSend".into()),
+                title: Some(crate::i18n::APP_NAME.into()),
                 ..Default::default()
             }),
             window_min_size: Some(size(px(420.), px(500.))),
-            app_id: Some("localsend-rs".to_string()),
+            app_id: Some("ra-velocity-send".to_string()),
             ..Default::default()
         };
         let desktop = self.clone();

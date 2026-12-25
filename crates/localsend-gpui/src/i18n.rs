@@ -167,6 +167,41 @@ pub const LANGUAGES: [(&str, &str); LOCALES.len()] = [
     ("zh-TW", "繁體中文 (台灣)"),
 ];
 
+/// The name shown to the user.
+pub const APP_NAME: &str = "R&A Velocity Send";
+
+/// How upstream's translations spell its name, including inflected forms.
+/// A longer form comes before any shorter one that it starts with.
+const UPSTREAM_NAMES: &[&str] = &[
+    "LocalSend",
+    "Localsend",
+    "LocalSen ",
+    "লোকালসেন্ড",
+    "লোকাল সেন্ড",
+    "લોકલસેન્ડ",
+    "लोकलसेंड",
+    "லோக்கல்சென்ட்",
+    "ലോക്കൽസെൻഡിനെ",
+    "ലോക്കൽസെന്റിന്\u{200c}",
+    "ലോക്കൽസെൻഡ്\u{200c}",
+    "ലോക്കൽസെൻഡ്",
+    "ലോക്കൽ സെൻഡ്",
+    "لوکال\u{200c}سند",
+    "لوکل سینڈ",
+];
+
+fn rebrand(text: &str) -> String {
+    UPSTREAM_NAMES.iter().fold(text.to_string(), |text, name| {
+        // "LocalSen " is a misprint that takes its space with it.
+        let new = if name.ends_with(' ') {
+            format!("{APP_NAME} ")
+        } else {
+            APP_NAME.to_string()
+        };
+        text.replace(name, &new)
+    })
+}
+
 type Bundle = HashMap<String, String>;
 
 static BUNDLES: [OnceLock<Bundle>; LOCALES.len()] = [const { OnceLock::new() }; LOCALES.len()];
@@ -238,11 +273,20 @@ impl Lang {
         BUNDLES[self.0].get_or_init(|| {
             let locale = &LOCALES[self.0];
             let mut raw = Bundle::new();
-            for json in [Some(locale.upstream), locale.ext].into_iter().flatten() {
-                match serde_json::from_str::<Value>(json) {
-                    Ok(value) => flatten("", &value, &mut raw),
-                    Err(error) => tracing::error!("bad translation {}: {error}", locale.code),
-                }
+            let load = |json: &str, out: &mut Bundle| match serde_json::from_str::<Value>(json) {
+                Ok(value) => flatten("", &value, out),
+                Err(error) => tracing::error!("bad translation {}: {error}", locale.code),
+            };
+            load(locale.upstream, &mut raw);
+            // Upstream's strings carry upstream's name. This app's own strings,
+            // loaded next, say "LocalSend" only where they mean compatibility.
+            for text in raw.values_mut() {
+                *text = rebrand(text);
+            }
+            // Some languages translate the name instead of spelling it.
+            raw.insert("appName".to_string(), APP_NAME.to_string());
+            if let Some(ext) = locale.ext {
+                load(ext, &mut raw);
             }
             let fallback = (self != Self::english()).then(|| Self::english().bundle());
             resolve_all(&raw, fallback)
@@ -426,6 +470,22 @@ mod tests {
             for (key, text) in &english {
                 let translated = other.get(key).unwrap_or_else(|| panic!("{code} {key}"));
                 assert_eq!(placeholders(translated), placeholders(text), "{code} {key}");
+            }
+        }
+    }
+
+    #[test]
+    fn upstream_strings_carry_this_apps_name() {
+        for (code, _) in LANGUAGES {
+            let lang = Lang::exact(code).unwrap();
+            assert_eq!(tr(lang, "appName"), APP_NAME, "{code}");
+            for (key, text) in lang.bundle() {
+                // Says which other apps can be used.
+                if key != "app.noDevices" {
+                    for name in UPSTREAM_NAMES {
+                        assert!(!text.contains(name), "{code} {key}: {text}");
+                    }
+                }
             }
         }
     }
