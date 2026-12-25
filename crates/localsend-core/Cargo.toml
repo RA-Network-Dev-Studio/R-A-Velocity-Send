@@ -1,0 +1,71 @@
+[package]
+name = "localsend-core"
+description = "Headless LocalSend engine: protocol v2, discovery, TLS, transfers and persistence"
+version.workspace = true
+edition = "2021" # the protocol modules were written for 2021
+license.workspace = true
+rust-version.workspace = true
+
+[features]
+default = ["discovery"]
+crypto = ["dep:ed25519-dalek", "dep:pem", "dep:rcgen", "dep:rsa", "dep:sha2", "dep:tokio-util", "dep:x509-parser"]
+multicast = ["dep:if-addrs", "dep:socket2", "dep:tokio-util"]
+http = [
+    "crypto", "dep:form_urlencoded", "dep:http-body-util", "dep:hyper", "dep:hyper-util",
+    "dep:if-addrs", "dep:pem", "dep:percent-encoding", "dep:reqwest", "dep:rustls",
+    "dep:socket2", "dep:time", "dep:tokio-rustls", "dep:tokio-util", "dep:x509-parser",
+]
+discovery = ["http", "multicast"]
+webrtc-signaling = ["dep:tokio-tungstenite", "dep:tungstenite"]
+webrtc = ["crypto", "dep:flate2", "dep:webrtc", "webrtc-signaling", "dep:x509-parser"]
+full = ["discovery", "webrtc"]
+
+[dependencies]
+anyhow.workspace = true
+base64.workspace = true
+bytes.workspace = true
+dirs.workspace = true
+futures-util.workspace = true
+lru.workspace = true
+rand.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tokio-stream.workspace = true
+tracing.workspace = true
+unicode-normalization.workspace = true
+uuid.workspace = true
+
+ed25519-dalek = { workspace = true, optional = true }
+flate2 = { workspace = true, optional = true }
+form_urlencoded = { workspace = true, optional = true }
+http-body-util = { workspace = true, optional = true }
+hyper = { workspace = true, optional = true }
+hyper-util = { workspace = true, optional = true }
+if-addrs = { workspace = true, optional = true }
+pem = { workspace = true, optional = true }
+percent-encoding = { workspace = true, optional = true }
+rcgen = { workspace = true, optional = true }
+reqwest = { workspace = true, optional = true }
+rsa = { workspace = true, optional = true }
+rustls = { workspace = true, optional = true }
+sha2 = { workspace = true, optional = true }
+socket2 = { workspace = true, optional = true }
+time = { workspace = true, optional = true }
+tokio-rustls = { workspace = true, optional = true }
+tokio-tungstenite = { workspace = true, optional = true }
+tokio-util = { workspace = true, optional = true }
+webrtc = { workspace = true, optional = true }
+x509-parser = { workspace = true, optional = true }
+tungstenite = { workspace = true, optional = true }
+
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true
+
+[dev-dependencies]
+tracing-subscriber.workspace = true
+
+[[example]]
+name = "stress_send"
+required-features = ["http"]

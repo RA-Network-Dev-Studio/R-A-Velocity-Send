@@ -1,0 +1,98 @@
+[workspace]
+resolver = "3"
+members = ["crates/localsend-core", "crates/localsend-gpui"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+rust-version = "1.100"
+
+[workspace.dependencies]
+localsend-core = { path = "crates/localsend-core" }
+
+# Desktop UI
+gpui = "0.3.0"
+gpui_platform = { version = "0.3.0", features = ["font-kit", "wayland", "x11"] }
+
+# System tray: tray-icon on Windows and macOS, ksni (D-Bus, no GTK) on Linux
+png = "0.18"
+tray-icon = { version = "0.29", default-features = false }
+ksni = { version = "0.4", default-features = false, features = ["tokio"] }
+
+# Async runtime
+tokio = { version = "1.53.1", features = ["full"] }
+tokio-stream = "0.1.19"
+tokio-util = { version = "0.7.19", features = ["rt"] }
+tokio-rustls = { version = "0.26.4", default-features = false, features = ["ring", "tls12"] }
+tokio-tungstenite = { version = "0.30.0", features = ["rustls-tls-webpki-roots"] }
+tungstenite = "0.30.0"
+futures-util = { version = "0.3.33", features = ["sink"] }
+bytes = "1.12.1"
+
+# HTTP and TLS
+hyper = { version = "1.11.0", features = ["http1", "server"] }
+hyper-util = { version = "0.1.20", features = ["server"] }
+http-body-util = "0.1.4"
+reqwest = { version = "0.13.4", default-features = false, features = ["charset", "http2", "json", "rustls-no-provider", "stream"] }
+rustls = { version = "0.23.43", default-features = false, features = ["ring", "tls12", "std"] }
+rcgen = { version = "0.14.8", default-features = false, features = ["crypto", "pem", "ring"] }
+rsa = { version = "0.9.10", features = ["sha2"] }
+ed25519-dalek = { version = "3.0.0", features = ["pem", "rand_core"] }
+sha2 = "0.11.0"
+x509-parser = { version = "0.18.1", features = ["verify"] }
+pem = "4.0.0"
+
+# Networking
+socket2 = "0.6.5"
+if-addrs = "0.15.0"
+
+# Encoding, data and utilities
+anyhow = "1.0.104"
+base64 = "0.23.0"
+flate2 = "1.1.9"
+form_urlencoded = "1.2.2"
+percent-encoding = "2.3.2"
+unicode-normalization = "0.1"
+unicode-segmentation = "1.14"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.151"
+thiserror = "2.0.19"
+time = { version = "0.3.54", features = ["formatting", "parsing"] }
+uuid = { version = "1.24.0", features = ["serde", "v4"] }
+lru = "0.18.1"
+rand = "0.10.2"
+dirs = "6.0"
+jiff = "0.2.46"
+tracing = "0.1.44"
+tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
+libc = "0.2"
+
+# Optional WebRTC (off by default)
+webrtc = "0.14.0"
+
+# Speed first. `panic` stays "unwind": the server's session guards rely on it,
+# and one panicking connection task must not take down the whole app.
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+strip = "symbols"
+debug = false
+panic = "unwind"
+incremental = false
+
+# Size first: cargo build --profile release-small
+[profile.release-small]
+inherits = "release"
+opt-level = "s"
+
+[profile.dev]
+debug = "line-tables-only"
+
+# RSA key generation is about 10x slower unoptimised.
+[profile.dev.package.rsa]
+opt-level = 2
+
+[profile.dev.package.num-bigint-dig]
+opt-level = 2

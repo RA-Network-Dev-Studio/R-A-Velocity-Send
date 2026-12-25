@@ -1,0 +1,281 @@
+//! Cards for transfers: live progress, then the result.
+
+use super::components::{ButtonKind, button, card, on_click, progress_bar};
+use crate::app::AppModel;
+use crate::format;
+use crate::i18n::{Lang, tr, trf};
+use crate::theme::Theme;
+use gpui::{AnyElement, Entity, FontWeight, SharedString, div, prelude::*, px, uniform_list};
+use localsend_core::engine::{Direction, FileState, Transfer, TransferFile, TransferState};
+
+const FILE_ROW: f32 = 40.;
+/// Longer file lists scroll.
+const VISIBLE_ROWS: usize = 5;
+
+/// Text messages travel as a file named after their id.
+fn is_sent_message(file: &TransferFile, direction: Direction) -> bool {
+    direction == Direction::Outgoing && file.name == format!("{}.txt", file.id)
+}
+
+fn display_name(file: &TransferFile, direction: Direction, lang: Lang) -> String {
+    if is_sent_message(file, direction) {
+        tr(lang, "app.textMessage").to_string()
+    } else {
+        file.name.clone()
+    }
+}
+
+fn element_id(kind: &str, session_id: &str) -> SharedString {
+    format!("{kind}-{session_id}").into()
+}
+
+pub fn running(
+    transfer: &Transfer,
+    model: &Entity<AppModel>,
+    lang: Lang,
+    theme: Theme,
+) -> AnyElement {
+    let id = transfer.session_id.clone();
+    let direction = transfer.direction;
+    let key = match (transfer.direction, &transfer.state) {
+        (Direction::Incoming, _) => "app.receivingFrom",
+        (Direction::Outgoing, TransferState::Active) => "app.sendingTo",
+        (Direction::Outgoing, _) => "app.waitingFor",
+    };
+    let title = trf(lang, key, &[("peer", &transfer.peer_alias)]);
+    let overall = format::fraction(transfer.bytes_done, transfer.bytes_total, false);
+
+    card(theme)
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap_3()
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(title),
+                )
+                .child(
+                    button(
+                        element_id("cancel", &id),
+                        tr(lang, "general.cancel"),
+                        ButtonKind::Danger,
+                        theme,
+                    )
+                    .debug_selector(move || match direction {
+                        Direction::Outgoing => "cancel-send".to_string(),
+                        Direction::Incoming => "cancel-receive".to_string(),
+                    })
+                    .on_click(on_click(model, {
+                        let id = id.clone();
+                        move |m, cx| m.cancel(&id, cx)
+                    })),
+                ),
+        )
+        .child(progress_bar(overall, theme.accent, 8., theme))
+        .child(
+            div()
+                .flex()
+                .flex_wrap()
+                .justify_between()
+                .gap_2()
+                .text_xs()
+                .text_color(theme.muted)
+                .child(trf(
+                    lang,
+                    "app.progress",
+                    &[
+                        ("percent", &format::percent(overall).to_string()),
+                        ("done", &format::bytes(transfer.bytes_done)),
+                        ("total", &format::bytes(transfer.bytes_total)),
+                    ],
+                ))
+                .child(trf(
+                    lang,
+                    "app.speed",
+                    &[("speed", &format::bytes(transfer.bytes_per_second))],
+                )),
+        )
+        .when(!transfer.files.is_empty(), |this| {
+            this.child(file_progress(&id, transfer.files.len(), model, lang, theme))
+        })
+        .into_any_element()
+}
+
+/// A scrolling list that only builds the rows in view.
+fn file_progress(
+    session_id: &str,
+    count: usize,
+    model: &Entity<AppModel>,
+    lang: Lang,
+    theme: Theme,
+) -> AnyElement {
+    let session = session_id.to_string();
+    let model = model.clone();
+    uniform_list(
+        element_id("files", session_id),
+        count,
+        move |range, _, cx| {
+            let Some(snapshot) = model.read(cx).snapshot() else {
+                return Vec::new();
+            };
+            let Some(transfer) = snapshot.transfers.iter().find(|t| t.session_id == session) else {
+                return Vec::new();
+            };
+            range
+                .filter_map(|index| transfer.files.get(index))
+                .map(|file| {
+                    let done = file.state == FileState::Done;
+                    let fraction = format::fraction(file.bytes, file.size, done);
+                    let (status, color) = match &file.state {
+                        FileState::Queued => (tr(lang, "app.waiting").to_string(), theme.accent),
+                        FileState::Skipped => {
+                            (tr(lang, "general.skipped").to_string(), theme.muted)
+                        }
+                        FileState::Failed(_) => (tr(lang, "app.failed").to_string(), theme.danger),
+                        FileState::Done => ("100%".to_string(), theme.success),
+                        FileState::Transferring => {
+                            (format!("{}%", format::percent(fraction)), theme.accent)
+                        }
+                    };
+                    div()
+                        .h(px(FILE_ROW))
+                        .w_full()
+                        .flex()
+                        .flex_col()
+                        .justify_center()
+                        .gap_1()
+                        .child(
+                            div()
+                                .flex()
+                                .gap_3()
+                                .text_xs()
+                                .child(div().flex_1().min_w_0().truncate().child(display_name(
+                                    file,
+                                    transfer.direction,
+                                    lang,
+                                )))
+                                .child(div().flex_none().text_color(theme.muted).child(trf(
+                                    lang,
+                                    "app.ofSize",
+                                    &[
+                                        ("done", &format::bytes(file.bytes)),
+                                        ("total", &format::bytes(file.size)),
+                                    ],
+                                )))
+                                .child(div().flex_none().child(status)),
+                        )
+                        .child(progress_bar(fraction, color, 3., theme))
+                })
+                .collect()
+        },
+    )
+    .w_full()
+    .h(px(FILE_ROW * count.min(VISIBLE_ROWS) as f32))
+    .into_any_element()
+}
+
+pub fn finished(
+    transfer: &Transfer,
+    model: &Entity<AppModel>,
+    lang: Lang,
+    theme: Theme,
+) -> AnyElement {
+    let id = transfer.session_id.clone();
+    let incoming = transfer.direction == Direction::Incoming;
+    let done: Vec<_> = transfer
+        .files
+        .iter()
+        .filter(|f| f.state == FileState::Done)
+        .collect();
+    let peer = &transfer.peer_alias;
+
+    let named = |key| trf(lang, key, &[("peer", peer)]);
+    let (title, color) = match &transfer.state {
+        TransferState::Completed => {
+            let title = match done.as_slice() {
+                [only] if is_sent_message(only, transfer.direction) => named("app.sentMessage"),
+                _ => {
+                    let key = if incoming {
+                        "app.receivedFiles"
+                    } else {
+                        "app.sentFiles"
+                    };
+                    let size = done.iter().map(|f| f.size).sum();
+                    trf(
+                        lang,
+                        key,
+                        &[
+                            ("peer", peer),
+                            ("n", &done.len().to_string()),
+                            ("size", &format::bytes(size)),
+                        ],
+                    )
+                }
+            };
+            (title, theme.success)
+        }
+        TransferState::Declined if incoming => (named("app.youDeclined"), theme.muted),
+        TransferState::Declined => (named("app.peerDeclined"), theme.muted),
+        TransferState::Cancelled => (named("app.transferCancelled"), theme.muted),
+        TransferState::Failed(error) => (
+            trf(
+                lang,
+                "app.transferFailed",
+                &[("peer", peer), ("error", error)],
+            ),
+            theme.danger,
+        ),
+        // Unfinished states are shown by `running`.
+        _ => (named("app.transfer"), theme.muted),
+    };
+    // Why each file failed, for the first few.
+    let errors = transfer
+        .files
+        .iter()
+        .filter_map(|f| match &f.state {
+            FileState::Failed(error) if transfer.state != TransferState::Cancelled => Some(
+                format!("{}: {error}", display_name(f, transfer.direction, lang)),
+            ),
+            _ => None,
+        })
+        .take(3)
+        .map(|line| div().text_xs().text_color(theme.muted).child(line));
+    let saved = match done.as_slice() {
+        [file] => file.path.as_ref().map(|path| {
+            trf(
+                lang,
+                "app.savedTo",
+                &[("path", &path.display().to_string())],
+            )
+        }),
+        _ => None,
+    };
+
+    card(theme)
+        .border_color(color)
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap_3()
+                .child(div().flex_none().size(px(8.)).rounded_full().bg(color))
+                .child(div().flex_1().min_w_0().child(title))
+                .child(
+                    button(
+                        element_id("dismiss", &id),
+                        tr(lang, "app.dismiss"),
+                        ButtonKind::Secondary,
+                        theme,
+                    )
+                    .on_click(on_click(model, move |m, cx| m.dismiss_transfer(&id, cx))),
+                ),
+        )
+        .children(saved.map(|line| div().text_xs().text_color(theme.muted).child(line)))
+        .children(errors)
+        .into_any_element()
+}

@@ -1,0 +1,12 @@
+/target/
+**/*.rs.bk
+
+# Local secrets and device identity
+*.pem
+.env
+
+# Editors and OS
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
