@@ -121,6 +121,9 @@
     "badGroup": "Enter an IPv4 multicast address, e.g. 224.0.0.167.",
     "emptyAlias": "The device name must not be empty.",
     "languageList": "Choose a language",
-    "cannotCreateFolder": "Cannot create the folder: {error}"
+    "cannotCreateFolder": "Cannot create the folder: {error}",
+    "dropTitle": "Drop files or folders to send over your LAN",
+    "textNote": "Text note",
+    "sendSelected": "Send {n} item(s) to {m} device(s)"
   }
 }

@@ -121,6 +121,9 @@
     "badGroup": "请输入 IPv4 组播地址，例如 224.0.0.167。",
     "emptyAlias": "设备名称不能为空。",
     "languageList": "选择语言",
-    "cannotCreateFolder": "无法创建文件夹：{error}"
+    "cannotCreateFolder": "无法创建文件夹：{error}",
+    "dropTitle": "拖放文件或文件夹，通过局域网发送",
+    "textNote": "文本便签",
+    "sendSelected": "将 {n} 个项目发送到 {m} 台设备"
   }
 }

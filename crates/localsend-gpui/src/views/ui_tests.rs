@@ -199,6 +199,7 @@ fn drop_type_probe_favorite_and_send_with_a_pin(cx: &mut TestAppContext) {
 
     // Clicking the card sends, and the receiver asks for its PIN.
     click(cx, "device-0");
+    click(cx, "send-selected");
     let pin_wanted = |_: &mut VisualTestContext| {
         snapshot(&sender)
             .transfers
@@ -262,11 +263,12 @@ fn cancel_a_send_that_waits_for_the_receiver(cx: &mut TestAppContext) {
     wait(cx, "the device", |_| !snapshot(&sender).devices.is_empty());
 
     click(cx, "device-0");
+    click(cx, "send-selected");
     wait(cx, "the request", |_| {
         !snapshot(&receiver).transfers.is_empty()
     });
-    // A second click does not start the same send again.
-    click(cx, "device-0");
+    // A second press does not start the same send again.
+    click(cx, "send-selected");
     assert_eq!(snapshot(&sender).transfers.len(), 1);
 
     click(cx, "cancel-send");

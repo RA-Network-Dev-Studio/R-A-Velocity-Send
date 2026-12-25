@@ -121,6 +121,9 @@
     "badGroup": "Introduce una dirección IPv4 de multidifusión, p. ej. 224.0.0.167.",
     "emptyAlias": "El nombre del dispositivo no puede estar vacío.",
     "languageList": "Elegir idioma",
-    "cannotCreateFolder": "No se puede crear la carpeta: {error}"
+    "cannotCreateFolder": "No se puede crear la carpeta: {error}",
+    "dropTitle": "Suelta archivos o carpetas para enviarlos por la red local",
+    "textNote": "Nota de texto",
+    "sendSelected": "Enviar {n} elemento(s) a {m} dispositivo(s)"
   }
 }

@@ -44,6 +44,8 @@ fn backdrop(content: AnyElement, theme: Theme) -> AnyElement {
         .id("backdrop")
         .absolute()
         .inset_0()
+        // The title bar stays usable.
+        .top(px(49.))
         // Nothing underneath reacts to the mouse.
         .occlude()
         .bg(theme.scrim)
@@ -117,7 +119,7 @@ fn approval(
             .max_h(px(160.))
             .overflow_y_scroll()
             .p_3()
-            .rounded_md()
+            .rounded(px(14.))
             .bg(theme.raised)
             .child(message.chars().take(1000).collect::<String>())
             .into_any_element(),
@@ -177,6 +179,7 @@ fn approval(
     };
 
     card(theme)
+        .bg(theme.sheet)
         .child(
             div()
                 .text_xl()
@@ -265,7 +268,7 @@ fn file_choice(
                     .items_center()
                     .gap_2()
                     .px_1()
-                    .rounded_md()
+                    .rounded(px(14.))
                     .text_sm()
                     .cursor_pointer()
                     .hover(|style| style.bg(theme.raised))
@@ -306,7 +309,7 @@ fn pin(
         .flex()
         .items_center()
         .px_3()
-        .rounded_md()
+        .rounded(px(14.))
         .border_1()
         .border_color(theme.border)
         .focus(|style| style.border_color(theme.accent))
@@ -327,6 +330,7 @@ fn pin(
         });
 
     card(theme)
+        .bg(theme.sheet)
         .child(
             div()
                 .text_xl()

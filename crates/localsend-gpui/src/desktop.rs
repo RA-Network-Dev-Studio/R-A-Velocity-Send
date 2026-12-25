@@ -9,19 +9,60 @@ use crate::app::{AppModel, pending_request, pin_request};
 use crate::backend::Backend;
 use crate::i18n::tr;
 use crate::tray::{Menu, Tray, TrayAction};
-use crate::views::{self, RootView};
+use crate::views::{self, RootView, TrayCommand, TrayCommands, TrayMenu};
 use gpui::{
-    AnyWindowHandle, App, AppContext as _, Bounds, Entity, QuitMode, TitlebarOptions, WindowBounds,
-    WindowOptions, px, size,
+    AnyWindowHandle, App, AppContext as _, Bounds, Entity, Pixels, Point, QuitMode, Size,
+    WindowBackgroundAppearance, WindowBounds, WindowKind, WindowOptions, point, px, size,
 };
 use localsend_core::settings::QuickSave;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tokio::sync::mpsc;
 
 /// How often a hidden app checks that its tray icon still exists.
 const TRAY_CHECK: Duration = Duration::from_secs(5);
+const POPUP_WIDTH: f32 = 310.;
+const POPUP_HEIGHT: f32 = 440.;
+/// A click on the icon first takes focus from the popup, which closes it. This
+/// stops the same click from opening it again.
+const REOPEN_GUARD: Duration = Duration::from_millis(400);
+
+/// Physical pixels per logical pixel on the primary display, where the tray is.
+fn system_scale() -> f32 {
+    #[cfg(windows)]
+    {
+        #[link(name = "user32")]
+        unsafe extern "system" {
+            fn GetDpiForSystem() -> u32;
+        }
+        // SAFETY: takes no arguments.
+        unsafe { GetDpiForSystem() as f32 / 96. }
+    }
+    #[cfg(not(windows))]
+    1.
+}
+
+/// Centred on the click, against the taskbar's side of `area`, and inside it.
+/// Without a click, the bottom-right corner.
+fn popup_origin(
+    click: Option<Point<Pixels>>,
+    scale: f32,
+    area: Bounds<Pixels>,
+    popup: Size<Pixels>,
+) -> Point<Pixels> {
+    const MARGIN: f32 = 8.;
+    let (left, top) = (f32::from(area.origin.x), f32::from(area.origin.y));
+    let right = left + f32::from(area.size.width) - f32::from(popup.width) - MARGIN;
+    let bottom = top + f32::from(area.size.height) - f32::from(popup.height) - MARGIN;
+    let x = click.map_or(right, |at| {
+        f32::from(at.x) / scale - f32::from(popup.width) / 2.
+    });
+    let at_top =
+        click.is_some_and(|at| f32::from(at.y) / scale < top + f32::from(area.size.height) / 2.);
+    let y = if at_top { top + MARGIN } else { bottom };
+    point(px(x.min(right).max(left + MARGIN)), px(y))
+}
 
 struct Desktop {
     model: Entity<AppModel>,
@@ -34,6 +75,11 @@ struct Desktop {
     attention: RefCell<Option<String>>,
     /// What unticking Quick Save in the tray returns to.
     previous_quick_save: Cell<QuickSave>,
+    popup: Cell<Option<AnyWindowHandle>>,
+    popup_opening: Cell<bool>,
+    popup_dismissed: Cell<Option<Instant>>,
+    /// Start a new copy once this one has shut down.
+    restart: Cell<bool>,
 }
 
 impl Desktop {
@@ -52,17 +98,8 @@ impl Desktop {
         if self.opening.replace(true) {
             return;
         }
-        let bounds = Bounds::centered(None, size(px(900.), px(600.)), cx);
-        let options = WindowOptions {
-            window_bounds: Some(WindowBounds::Windowed(bounds)),
-            titlebar: Some(TitlebarOptions {
-                title: Some(crate::i18n::APP_NAME.into()),
-                ..Default::default()
-            }),
-            window_min_size: Some(size(px(420.), px(500.))),
-            app_id: Some("ra-velocity-send".to_string()),
-            ..Default::default()
-        };
+        let options =
+            ra_velocity_ui::window_options(crate::i18n::APP_NAME, 1120., 800., (460., 560.), cx);
         let desktop = self.clone();
         let opened = cx.open_window(options, move |window, cx| {
             desktop.window.set(Some(window.window_handle()));
@@ -166,8 +203,96 @@ impl Desktop {
         self.sync_menu(cx);
     }
 
+    /// Returns whether there was a popup to close.
+    fn close_popup(&self, cx: &mut App) -> bool {
+        self.popup.take().is_some_and(|handle| {
+            // Fails if the popup has closed itself already.
+            handle
+                .update(cx, |_, window, _| window.remove_window())
+                .is_ok()
+        })
+    }
+
+    fn toggle_popup(self: &Rc<Self>, click: Option<Point<Pixels>>, cx: &mut App) {
+        let just_dismissed = self
+            .popup_dismissed
+            .take()
+            .is_some_and(|at| at.elapsed() < REOPEN_GUARD);
+        if self.close_popup(cx) || just_dismissed || self.popup_opening.replace(true) {
+            return;
+        }
+        let popup = size(px(POPUP_WIDTH), px(POPUP_HEIGHT));
+        let display = cx.primary_display();
+        let area = display.as_ref().map_or_else(
+            || Bounds::new(Point::default(), size(px(1280.), px(720.))),
+            |d| d.visible_bounds(),
+        );
+        let origin = popup_origin(click, system_scale(), area, popup);
+        let options = WindowOptions {
+            window_bounds: Some(WindowBounds::Windowed(Bounds::new(origin, popup))),
+            titlebar: None,
+            kind: WindowKind::PopUp,
+            focus: true,
+            show: true,
+            is_movable: false,
+            is_resizable: false,
+            is_minimizable: false,
+            display_id: display.map(|d| d.id()),
+            window_background: if cfg!(any(target_os = "linux", target_os = "freebsd")) {
+                WindowBackgroundAppearance::Opaque
+            } else {
+                WindowBackgroundAppearance::Blurred
+            },
+            app_id: Some("ra-velocity-send".to_string()),
+            ..Default::default()
+        };
+        let owner = self.clone();
+        let run: TrayCommands = Rc::new(move |command, cx| owner.command(command, cx));
+        let desktop = self.clone();
+        let opened = cx.open_window(options, move |window, cx| {
+            desktop.popup.set(Some(window.window_handle()));
+            let model = desktop.model.clone();
+            cx.new(|cx| TrayMenu::new(model, run, window, cx))
+        });
+        let desktop = self.clone();
+        cx.spawn(async move |_| {
+            let opened = opened.await;
+            desktop.popup_opening.set(false);
+            if let Err(error) = opened {
+                tracing::error!("cannot open the tray menu: {error:#}");
+            }
+        })
+        .detach();
+        cx.activate(true);
+    }
+
+    /// Carries out a choice made in the popup.
+    fn command(self: &Rc<Self>, command: TrayCommand, cx: &mut App) {
+        match command {
+            TrayCommand::Open(tab) => {
+                self.popup.set(None);
+                if let Some(tab) = tab {
+                    self.model.update(cx, |m, cx| m.show_tab(tab, cx));
+                }
+                self.show(cx);
+                self.sync_menu(cx);
+            }
+            TrayCommand::ToggleQuickSave => self.act(TrayAction::ToggleQuickSave, cx),
+            TrayCommand::Restart => {
+                self.restart.set(true);
+                self.act(TrayAction::Quit, cx);
+            }
+            TrayCommand::Quit => self.act(TrayAction::Quit, cx),
+            TrayCommand::Dismiss => {
+                self.popup.set(None);
+                self.popup_dismissed.set(Some(Instant::now()));
+            }
+        }
+    }
+
     fn act(self: &Rc<Self>, action: TrayAction, cx: &mut App) {
         match action {
+            TrayAction::ToggleTrayMenu(click) => self.toggle_popup(click, cx),
             TrayAction::ToggleWindow if self.hidden.get() => self.show(cx),
             TrayAction::ToggleWindow => self.hide(cx),
             TrayAction::ToggleQuickSave => {
@@ -196,6 +321,7 @@ impl Desktop {
 
 pub fn run(backend: Backend) {
     gpui_platform::application()
+        .with_assets(ra_velocity_ui::Assets)
         .with_quit_mode(QuitMode::Explicit)
         .run(move |cx: &mut App| {
             views::bind_keys(cx);
@@ -209,7 +335,16 @@ pub fn run(backend: Backend) {
                 menu: RefCell::new(None),
                 attention: RefCell::new(None),
                 previous_quick_save: Cell::new(QuickSave::Off),
+                popup: Cell::new(None),
+                popup_opening: Cell::new(false),
+                popup_dismissed: Cell::new(None),
+                restart: Cell::new(false),
             });
+            ra_velocity_ui::load_fonts(cx);
+            cx.set_global(views::CloseRequest(Rc::new({
+                let desktop = desktop.clone();
+                move |cx| desktop.close_requested(cx)
+            })));
             desktop.show(cx);
             cx.observe(&model, {
                 let desktop = desktop.clone();
@@ -258,10 +393,37 @@ pub fn run(backend: Backend) {
             .detach();
 
             // `backend` owns the tokio runtime and must live as long as the app.
+            let quitting = desktop.clone();
             cx.on_app_quit(move |_| {
                 let _keep_alive = &backend;
+                // The engine has stopped by now, so its port is free.
+                if quitting.restart.replace(false)
+                    && let Err(error) = std::env::current_exe()
+                        .and_then(|exe| std::process::Command::new(exe).spawn())
+                {
+                    tracing::error!("cannot restart: {error}");
+                }
                 async {}
             })
             .detach();
         });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_popup_stays_on_screen_and_beside_the_taskbar() {
+        let area = Bounds::new(point(px(0.), px(0.)), size(px(1000.), px(800.)));
+        let popup = size(px(310.), px(440.));
+        let at = |x: f32, y: f32| Some(point(px(x), px(y)));
+        let corner = point(px(682.), px(352.));
+        assert_eq!(popup_origin(None, 1., area, popup), corner);
+        assert_eq!(popup_origin(at(1485., 1180.), 1.5, area, popup), corner);
+        assert_eq!(
+            popup_origin(at(0., 10.), 1., area, popup),
+            point(px(8.), px(8.))
+        );
+    }
 }

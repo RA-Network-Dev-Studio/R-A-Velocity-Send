@@ -121,6 +121,9 @@
     "badGroup": "Gib eine IPv4-Multicast-Adresse ein, z. B. 224.0.0.167.",
     "emptyAlias": "Der Gerätename darf nicht leer sein.",
     "languageList": "Sprache wählen",
-    "cannotCreateFolder": "Ordner kann nicht angelegt werden: {error}"
+    "cannotCreateFolder": "Ordner kann nicht angelegt werden: {error}",
+    "dropTitle": "Dateien oder Ordner zum Senden über das LAN hier ablegen",
+    "textNote": "Textnotiz",
+    "sendSelected": "{n} Element(e) an {m} Gerät(e) senden"
   }
 }

@@ -1,0 +1,22 @@
+[package]
+name = "ra-velocity-uninstall"
+description = "R&A Velocity Send uninstaller"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "ra-velocity-send-uninstall"
+path = "src/main.rs"
+
+[dependencies]
+localsend-core.workspace = true
+ra-velocity-ui.workspace = true
+gpui.workspace = true
+gpui_platform.workspace = true
+rayon.workspace = true
+dirs.workspace = true
+
+[target.'cfg(windows)'.build-dependencies]
+winresource = "0.1"

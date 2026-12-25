@@ -1,10 +1,16 @@
 //! The system tray icon and its menu: `ksni` (D-Bus) on Linux and FreeBSD,
 //! `tray-icon` on Windows and macOS. Clicks come back as [`TrayAction`]s.
 
+use gpui::{Pixels, Point};
 use tokio::sync::mpsc::UnboundedSender;
 
+// The native menu exists only on Linux, the popup only elsewhere.
 #[derive(Clone, Copy, Debug)]
+#[allow(dead_code)]
 pub enum TrayAction {
+    /// Opens or closes the popup menu. The point is where the icon was clicked,
+    /// in physical screen pixels.
+    ToggleTrayMenu(Option<Point<Pixels>>),
     ToggleWindow,
     ToggleQuickSave,
     Quit,
@@ -12,6 +18,7 @@ pub enum TrayAction {
 
 /// What the menu shows right now.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(any(target_os = "windows", target_os = "macos"), allow(dead_code))]
 pub struct Menu {
     /// "Open" or "Hide".
     pub window: &'static str,
@@ -35,7 +42,7 @@ pub use platform::Tray;
 fn icon() -> anyhow::Result<(Vec<u8>, u32, u32)> {
     use anyhow::Context as _;
 
-    let bytes: &[u8] = include_bytes!("../../../assets/img/tray-32.png");
+    let bytes: &[u8] = include_bytes!("../../../assets/img/ra-tray-32.png");
     let mut decoder = png::Decoder::new(std::io::Cursor::new(bytes));
     // Expands the palette and its transparency.
     decoder.set_transformations(png::Transformations::normalize_to_color8());
@@ -185,76 +192,53 @@ mod platform {
 #[cfg(any(target_os = "windows", target_os = "macos"))]
 mod platform {
     use super::{Menu, TrayAction, UnboundedSender, icon};
-    use std::sync::Arc;
-    use tray_icon::menu::{
-        CheckMenuItem, Menu as NativeMenu, MenuEvent, MenuItem, PredefinedMenuItem,
+    use gpui::{point, px};
+    use tray_icon::{
+        Icon, MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent,
     };
-    use tray_icon::{Icon, TrayIcon, TrayIconBuilder};
 
     pub struct Tray {
         /// Removes the icon when dropped.
         _icon: TrayIcon,
-        window: MenuItem,
-        quick_save: CheckMenuItem,
-        quit: MenuItem,
     }
 
     impl Tray {
         /// Must run on the main thread, after the event loop has started.
         pub async fn start(
             _runtime: tokio::runtime::Handle,
-            menu: Menu,
+            _menu: Menu,
             actions: UnboundedSender<TrayAction>,
         ) -> anyhow::Result<Self> {
-            let window = MenuItem::with_id("window", menu.window, true, None);
-            let quick_save = CheckMenuItem::with_id(
-                "quick-save",
-                menu.quick_save,
-                true,
-                menu.quick_save_on,
-                None,
-            );
-            let quit = MenuItem::with_id("quit", menu.quit, true, None);
-            let native = NativeMenu::new();
-            native.append_items(&[
-                &window,
-                &quick_save,
-                &PredefinedMenuItem::separator(),
-                &quit,
-            ])?;
-            MenuEvent::set_event_handler(Some(Arc::new(move |event: MenuEvent| {
-                let action = match event.id.0.as_str() {
-                    "window" => TrayAction::ToggleWindow,
-                    "quick-save" => TrayAction::ToggleQuickSave,
-                    "quit" => TrayAction::Quit,
-                    _ => return,
-                };
-                let _ = actions.send(action);
-            })));
+            // Takes a plain closure, unlike `MenuEvent`'s handler.
+            TrayIconEvent::set_event_handler(Some(move |event: TrayIconEvent| {
+                if let TrayIconEvent::Click {
+                    button: MouseButton::Left | MouseButton::Right,
+                    button_state: MouseButtonState::Up,
+                    position,
+                    ..
+                } = event
+                {
+                    let at = point(px(position.x as f32), px(position.y as f32));
+                    // Fails only while the app is closing.
+                    let _ = actions.send(TrayAction::ToggleTrayMenu(Some(at)));
+                }
+            }));
             let (rgba, width, height) = icon()?;
+            // No native menu is attached: the popup replaces it.
             let icon = TrayIconBuilder::new()
                 .with_tooltip(crate::i18n::APP_NAME)
                 .with_icon(Icon::from_rgba(rgba, width, height)?)
-                .with_menu(Box::new(native))
+                .with_menu_on_left_click(false)
                 .build()?;
-            Ok(Self {
-                _icon: icon,
-                window,
-                quick_save,
-                quit,
-            })
+            Ok(Self { _icon: icon })
         }
 
         pub fn is_alive(&self) -> bool {
             true
         }
 
-        pub fn update(&self, menu: Menu) {
-            self.window.set_text(menu.window);
-            self.quick_save.set_text(menu.quick_save);
-            self.quick_save.set_checked(menu.quick_save_on);
-            self.quit.set_text(menu.quit);
-        }
+        /// The popup reads the model itself.
+        pub fn update(&self, _menu: Menu) {}
     }
 }
 

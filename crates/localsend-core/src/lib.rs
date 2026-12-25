@@ -22,6 +22,7 @@ pub mod webrtc;
 pub mod engine;
 #[cfg(feature = "http")]
 pub mod identity;
+pub mod install;
 pub mod paths;
 pub mod settings;
 pub mod storage;

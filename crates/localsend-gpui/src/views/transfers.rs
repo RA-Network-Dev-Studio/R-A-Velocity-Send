@@ -5,8 +5,13 @@ use crate::app::AppModel;
 use crate::format;
 use crate::i18n::{Lang, tr, trf};
 use crate::theme::Theme;
-use gpui::{AnyElement, Entity, FontWeight, SharedString, div, prelude::*, px, uniform_list};
+use gpui::{
+    AnyElement, Bounds, Div, Entity, FontWeight, Hsla, PathBuilder, Pixels, SharedString, Window,
+    canvas, div, point, prelude::*, px, uniform_list,
+};
 use localsend_core::engine::{Direction, FileState, Transfer, TransferFile, TransferState};
+use ra_velocity_ui::FONT_DISPLAY;
+use std::f32::consts::TAU;
 
 const FILE_ROW: f32 = 40.;
 /// Longer file lists scroll.
@@ -76,7 +81,12 @@ pub fn running(
                     })),
                 ),
         )
-        .child(progress_bar(overall, theme.accent, 8., theme))
+        .child(div().flex().justify_center().child(ring(
+            overall,
+            format!("{}%", format::percent(overall)),
+            theme,
+        )))
+        .child(progress_bar(overall, theme.accent, 12., theme))
         .child(
             div()
                 .flex()
@@ -104,6 +114,61 @@ pub fn running(
             this.child(file_progress(&id, transfer.files.len(), model, lang, theme))
         })
         .into_any_element()
+}
+
+/// The glowing circular progress of the prototype.
+fn ring(fraction: f32, label: String, theme: Theme) -> Div {
+    const SIDE: f32 = 112.;
+    const WIDTH: f32 = 8.;
+    let track = theme.input;
+    let color = theme.accent;
+    let arc = move |bounds: Bounds<Pixels>, turn: f32, color: Hsla, window: &mut Window| {
+        let radius = px((SIDE - WIDTH) / 2.);
+        let center = bounds.center();
+        let at = |turn: f32| {
+            let angle = turn * TAU - TAU / 4.;
+            point(
+                center.x + radius * angle.cos(),
+                center.y + radius * angle.sin(),
+            )
+        };
+        let mut path = PathBuilder::stroke(px(WIDTH));
+        path.move_to(at(0.));
+        // Two halves: one arc cannot describe a full circle.
+        for end in [turn.min(0.5), turn] {
+            path.arc_to(point(radius, radius), px(0.), false, true, at(end));
+        }
+        if let Ok(path) = path.build() {
+            window.paint_path(path, color);
+        }
+    };
+    div()
+        .relative()
+        .size(px(SIDE))
+        .child(
+            canvas(
+                |_, _, _| {},
+                move |bounds, _, window, _| {
+                    arc(bounds, 1., track, window);
+                    if fraction > 0.001 {
+                        arc(bounds, fraction.min(1.), color, window);
+                    }
+                },
+            )
+            .absolute()
+            .size_full(),
+        )
+        .child(
+            div()
+                .size_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .font_family(FONT_DISPLAY)
+                .text_2xl()
+                .font_weight(FontWeight::BOLD)
+                .child(label),
+        )
 }
 
 /// A scrolling list that only builds the rows in view.

@@ -11,9 +11,11 @@ use crate::staging::{Info, Item, Kind};
 use crate::theme::Theme;
 use gpui::{
     Animation, AnimationExt as _, AnyElement, App, AppContext as _, Context, Div, Entity,
-    Focusable as _, FontWeight, SharedString, div, prelude::*, pulsating_between, px, uniform_list,
+    ExternalPaths, Focusable as _, FontWeight, Hsla, SharedString, div, prelude::*,
+    pulsating_between, px, rgb, uniform_list,
 };
 use localsend_core::engine::{Direction, SendItem, Snapshot};
+use ra_velocity_ui::{FONT_DISPLAY, FONT_MONO, checkbox, icon};
 use std::time::Duration;
 
 const ITEM_ROW: f32 = 44.;
@@ -71,6 +73,7 @@ pub fn screen(
     snapshot: &Snapshot,
     model: &Entity<AppModel>,
     inputs: &Inputs,
+    wide: bool,
     theme: Theme,
 ) -> AnyElement {
     let lang = state.lang();
@@ -84,16 +87,35 @@ pub fn screen(
     };
     let running = outgoing(false).map(|t| transfers::running(t, model, lang, theme));
     let finished = outgoing(true).map(|t| transfers::finished(t, model, lang, theme));
+    let devices = device_panel(state, snapshot, model, inputs, theme);
+    let staging = staging_panel(state, model, inputs, theme);
 
     div()
         .w_full()
         .flex()
         .flex_col()
-        .gap_3()
+        .gap_4()
         .children(running)
         .children(finished)
-        .child(staging_panel(state, model, inputs, theme))
-        .child(device_panel(state, snapshot, model, inputs, theme))
+        .child(
+            div()
+                .w_full()
+                .flex()
+                .gap_4()
+                .when(!wide, |this| this.flex_col())
+                .child(
+                    div()
+                        .min_w_0()
+                        .when(wide, |this| this.flex_1())
+                        .child(staging),
+                )
+                .child(
+                    div()
+                        .min_w_0()
+                        .when(wide, |this| this.w(px(420.)).flex_none())
+                        .child(devices),
+                ),
+        )
         .into_any_element()
 }
 
@@ -101,6 +123,7 @@ fn heading(title: &'static str) -> Div {
     div()
         .flex_1()
         .min_w_0()
+        .font_family(FONT_DISPLAY)
         .font_weight(FontWeight::SEMIBOLD)
         .child(title)
 }
@@ -129,14 +152,104 @@ fn staging_panel(
             .items()
             .iter()
             .any(|i| matches!(i.source, SendItem::Text(_)));
-    let picker = |id: &'static str, label: &'static str, folders: bool| {
-        let button = button(id, label, ButtonKind::Secondary, theme);
+    let tile = |id: &'static str, glyph: &'static str, label: &'static str| {
+        div()
+            .id(id)
+            .flex_1()
+            .min_w(px(120.))
+            .flex()
+            .flex_col()
+            .gap_3()
+            .p_3()
+            .rounded(px(16.))
+            .border_1()
+            .border_color(theme.rim)
+            .bg(theme.surface)
+            .cursor_pointer()
+            .hover(|style| style.border_color(theme.accent).bg(theme.surface_hover))
+            .child(
+                div()
+                    .size(px(32.))
+                    .rounded(px(10.))
+                    .bg(theme.raised)
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(icon(glyph, 16., theme.accent)),
+            )
+            .child(div().text_sm().font_weight(FontWeight::BOLD).child(label))
+    };
+    let picker = |id, glyph, label, folders: bool| {
+        let tile = tile(id, glyph, label);
         if state.ui.picking {
-            button.opacity(0.4).cursor_default()
+            tile.opacity(0.4)
         } else {
-            button.on_click(on_click(model, move |m, cx| m.pick(folders, cx)))
+            tile.on_click(on_click(model, move |m, cx| m.pick(folders, cx)))
         }
     };
+    let note = tile("text-note", "message-square", tr(lang, "app.textNote")).on_click({
+        let composer = inputs.composer.clone();
+        move |_, window, cx| {
+            let focus = composer.focus_handle(cx);
+            window.focus(&focus, cx);
+        }
+    });
+    let mut glow = theme.accent;
+    glow.a = 0.07;
+    let dropzone = div()
+        .id("dropzone")
+        .flex()
+        .flex_col()
+        .items_center()
+        .gap_2()
+        .px_4()
+        .py_6()
+        .rounded(px(22.))
+        .border_2()
+        .border_dashed()
+        .border_color(theme.accent.opacity(0.4))
+        .bg(glow)
+        .cursor_pointer()
+        .hover(|style| style.border_color(theme.accent))
+        // The window handles the drop; this only lights up.
+        .drag_over::<ExternalPaths>(move |style, _, _, _| {
+            style.border_color(theme.accent).bg(theme.raised)
+        })
+        .child(
+            div()
+                .size(px(52.))
+                .rounded(px(16.))
+                .bg(theme.raised)
+                .border_1()
+                .border_color(theme.border)
+                .shadow(vec![ra_velocity_ui::shadow(
+                    0.,
+                    24.,
+                    -2.,
+                    theme.accent.opacity(0.45),
+                )])
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(icon("cloud-upload", 26., theme.accent)),
+        )
+        .child(
+            div()
+                .font_family(FONT_DISPLAY)
+                .font_weight(FontWeight::BOLD)
+                .text_center()
+                .child(tr(lang, "app.dropTitle")),
+        )
+        .child(
+            div()
+                .text_xs()
+                .text_center()
+                .text_color(theme.muted)
+                .child(tr(lang, "app.dropHint")),
+        )
+        .when(!state.ui.picking, |this| {
+            this.on_click(on_click(model, |m, cx| m.pick(false, cx)))
+        });
 
     card(theme)
         .child(
@@ -158,20 +271,25 @@ fn staging_panel(
                     )
                 }),
         )
+        .child(dropzone)
         .child(
             div()
                 .flex()
                 .flex_wrap()
-                .items_center()
-                .gap_2()
-                .child(picker("add-files", tr(lang, "app.addFiles"), false))
-                .child(picker("add-folder", tr(lang, "app.addFolder"), true))
-                .child(
-                    div()
-                        .text_xs()
-                        .text_color(theme.muted)
-                        .child(tr(lang, "app.dropHint")),
-                ),
+                .gap_3()
+                .child(picker(
+                    "add-files",
+                    "file-plus",
+                    tr(lang, "app.addFiles"),
+                    false,
+                ))
+                .child(picker(
+                    "add-folder",
+                    "folder-plus",
+                    tr(lang, "app.addFolder"),
+                    true,
+                ))
+                .child(note),
         )
         .child(
             div()
@@ -231,7 +349,7 @@ impl RenderOnce for Field {
             .min_w_0()
             .px_3()
             .py_2()
-            .rounded_md()
+            .rounded_full()
             .border_1()
             .border_color(if focused { theme.accent } else { theme.border })
             .child(input)
@@ -253,26 +371,11 @@ fn item_list(count: usize, model: &Entity<AppModel>, theme: Theme) -> impl IntoE
     .h(px(ITEM_ROW * count.min(VISIBLE_ITEMS) as f32))
 }
 
-fn badge(label: &'static str, theme: Theme) -> Div {
-    div()
-        .flex_none()
-        .min_w(px(68.))
-        .px_1()
-        .flex()
-        .justify_center()
-        .py_1()
-        .rounded_sm()
-        .bg(theme.raised)
-        .text_xs()
-        .child(label)
-}
-
 fn item_row(item: &Item, model: &Entity<AppModel>, lang: Lang, theme: Theme) -> AnyElement {
-    let label = match item.kind() {
-        Some(Kind::File) => tr(lang, "sendTab.picker.file"),
-        Some(Kind::Folder) => tr(lang, "sendTab.picker.folder"),
-        Some(Kind::Text) => tr(lang, "sendTab.picker.text"),
-        None => "…",
+    let glyph = match item.kind() {
+        Some(Kind::Folder) => "folder",
+        Some(Kind::Text) => "message-square",
+        _ => "file",
     };
     let from = match &item.source {
         SendItem::Path(path) => path.parent().map(|p| p.display().to_string()),
@@ -306,7 +409,20 @@ fn item_row(item: &Item, model: &Entity<AppModel>, lang: Lang, theme: Theme) -> 
         .flex()
         .items_center()
         .gap_2()
-        .child(badge(label, theme))
+        .rounded(px(12.))
+        .px_2()
+        .hover(|style| style.bg(theme.raised))
+        .child(
+            div()
+                .size(px(32.))
+                .flex_none()
+                .rounded(px(10.))
+                .bg(theme.raised)
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(icon(glyph, 15., theme.accent)),
+        )
         .child(
             div()
                 .flex_1()
@@ -318,7 +434,8 @@ fn item_row(item: &Item, model: &Entity<AppModel>, lang: Lang, theme: Theme) -> 
         )
         .child(div().flex_none().text_xs().text_color(color).child(size))
         .child(
-            button(element, "×", ButtonKind::Secondary, theme)
+            button(element, "", ButtonKind::Secondary, theme)
+                .child(icon("trash-2", 13., theme.muted))
                 .debug_selector(move || format!("remove-{id}"))
                 .on_click(on_click(model, move |m, cx| m.remove_item(id, cx))),
         )
@@ -414,6 +531,7 @@ fn device_panel(
                 .enumerate()
                 .map(|(index, r)| device_card(index, r, state, snapshot, model, theme)),
         )
+        .child(send_button(state, snapshot, &list, model, theme))
         .child(
             div()
                 .flex()
@@ -438,6 +556,52 @@ fn device_panel(
         .into_any_element()
 }
 
+fn send_button(
+    state: &AppModel,
+    snapshot: &Snapshot,
+    list: &[Recipient],
+    model: &Entity<AppModel>,
+    theme: Theme,
+) -> impl IntoElement {
+    let lang = state.lang();
+    let chosen: Vec<_> = list
+        .iter()
+        .filter(|r| state.ui.selected.contains(&r.fingerprint))
+        .collect();
+    let busy = !chosen.is_empty()
+        && chosen
+            .iter()
+            .all(|r| state.ui.is_sending(snapshot, &r.fingerprint));
+    let label = if busy {
+        tr(lang, "app.sending").to_string()
+    } else {
+        trf(
+            lang,
+            "app.sendSelected",
+            &[
+                ("n", &state.ui.queue.totals().items.to_string()),
+                ("m", &chosen.len().to_string()),
+            ],
+        )
+    };
+    let enabled = !busy && !chosen.is_empty() && !state.ui.queue.is_empty();
+    let send = button("send-selected", "", ButtonKind::Primary, theme)
+        .debug_selector(|| "send-selected".to_string())
+        .w_full()
+        .py_3()
+        .child(icon("send", 15., theme.on_accent))
+        .child(label);
+    if chosen.is_empty() || busy {
+        send.opacity(0.4).cursor_default()
+    } else if enabled {
+        send.on_click(on_click(model, |m, cx| m.send_to_selected(cx)))
+    } else {
+        // Still clickable, to say why nothing was sent.
+        send.opacity(0.6)
+            .on_click(on_click(model, |m, cx| m.send_to_selected(cx)))
+    }
+}
+
 fn device_card(
     index: usize,
     recipient: &Recipient,
@@ -448,26 +612,27 @@ fn device_card(
 ) -> AnyElement {
     let lang = state.lang();
     let fingerprint = recipient.fingerprint.clone();
+    let selected = state.ui.selected.contains(&fingerprint);
     let sending = state.ui.is_sending(snapshot, &fingerprint);
-    let ready = !state.ui.queue.is_empty() && !sending;
     let address = if recipient.host.contains(':') {
         format!("[{}]:{}", recipient.host, recipient.port)
     } else {
         format!("{}:{}", recipient.host, recipient.port)
     };
-    let detail = match &recipient.device_model {
-        Some(device_model) => format!("{device_model}, {address}"),
-        None => address,
-    };
-    let (action, action_color) = if sending {
-        (tr(lang, "app.sending"), theme.accent)
-    } else if ready {
-        (tr(lang, "app.send"), theme.accent)
+    let kind = if recipient.online {
+        recipient.badge(lang)
     } else {
-        ("", theme.muted)
+        tr(lang, "general.offline")
     };
-    let mark = if recipient.favorite { '★' } else { '☆' };
-    let star = format!("{mark} {}", tr(lang, "app.favorite"));
+    let detail = match &recipient.device_model {
+        Some(device_model) => format!("{kind} · {device_model} · {address}"),
+        None => format!("{kind} · {address}"),
+    };
+    let star = if recipient.favorite {
+        Hsla::from(rgb(0xfbbf24))
+    } else {
+        theme.muted
+    };
 
     div()
         .id(SharedString::from(format!("device-{fingerprint}")))
@@ -477,23 +642,49 @@ fn device_card(
         .items_center()
         .gap_3()
         .p_3()
-        .rounded_md()
+        .rounded(px(16.))
         .border_1()
-        .border_color(if recipient.favorite {
-            theme.accent
+        .border_color(if selected { theme.accent } else { theme.border })
+        .bg(if selected {
+            theme.accent.opacity(0.11)
         } else {
-            theme.border
+            theme.raised
+        })
+        .when(selected, |this| {
+            this.shadow(vec![ra_velocity_ui::shadow(
+                0.,
+                22.,
+                -8.,
+                theme.accent.opacity(0.5),
+            )])
         })
         .cursor_pointer()
-        .hover(|style| style.bg(theme.raised))
-        .child(badge(
-            if recipient.online {
-                recipient.badge(lang)
-            } else {
-                tr(lang, "general.offline")
-            },
-            theme,
-        ))
+        .hover(|style| style.border_color(theme.accent))
+        .child(
+            div()
+                .relative()
+                .flex_none()
+                .size(px(36.))
+                .rounded(px(12.))
+                .bg(theme.input)
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(icon("monitor", 17., theme.accent))
+                .child(
+                    div()
+                        .absolute()
+                        .right(px(-1.))
+                        .bottom(px(-1.))
+                        .size(px(9.))
+                        .rounded_full()
+                        .bg(if recipient.online {
+                            theme.success
+                        } else {
+                            theme.muted
+                        }),
+                ),
+        )
         .child(
             div()
                 .flex_1()
@@ -501,42 +692,44 @@ fn device_card(
                 .child(
                     div()
                         .truncate()
-                        .font_weight(FontWeight::MEDIUM)
+                        .text_sm()
+                        .font_weight(FontWeight::BOLD)
                         .child(recipient.alias.clone()),
                 )
                 .child(
                     div()
-                        .text_xs()
                         .truncate()
+                        .font_family(FONT_MONO)
+                        .text_xs()
                         .text_color(theme.muted)
-                        .child(detail),
+                        .child(if sending {
+                            tr(lang, "app.sending").to_string()
+                        } else {
+                            detail
+                        }),
                 ),
         )
         .child(
             div()
-                .flex_none()
-                .text_sm()
-                .text_color(action_color)
-                .child(action),
+                .id(SharedString::from(format!("favorite-{fingerprint}")))
+                .debug_selector(move || format!("favorite-{index}"))
+                .p_2()
+                .rounded(px(10.))
+                .hover(|style| style.bg(theme.input))
+                .child(icon("star", 15., star))
+                .on_click({
+                    let model = model.clone();
+                    let fingerprint = fingerprint.clone();
+                    move |_, _, cx| {
+                        // Not also a click on the card, which would tick it.
+                        cx.stop_propagation();
+                        model.update(cx, |m, cx| m.toggle_favorite(&fingerprint, cx));
+                    }
+                }),
         )
-        .child(
-            button(
-                SharedString::from(format!("favorite-{fingerprint}")),
-                star,
-                ButtonKind::Secondary,
-                theme,
-            )
-            .debug_selector(move || format!("favorite-{index}"))
-            .on_click({
-                let model = model.clone();
-                let fingerprint = fingerprint.clone();
-                move |_, _, cx| {
-                    // Not also a click on the card, which would send.
-                    cx.stop_propagation();
-                    model.update(cx, |m, cx| m.toggle_favorite(&fingerprint, cx));
-                }
-            }),
-        )
-        .on_click(on_click(model, move |m, cx| m.send_to(&fingerprint, cx)))
+        .child(checkbox(selected, theme).rounded_full())
+        .on_click(on_click(model, move |m, cx| {
+            m.toggle_selected(&fingerprint, cx)
+        }))
         .into_any_element()
 }

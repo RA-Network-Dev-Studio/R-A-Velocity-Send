@@ -43,6 +43,8 @@ pub enum Tab {
 /// Identifies the copy button that was pressed last.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Copied {
+    Address,
+    Port,
     Alias,
     Fingerprint,
     Message(u64),
@@ -80,10 +82,14 @@ pub struct Ui {
     /// The last thing that went wrong.
     pub notice: Option<String>,
     pub copied: Option<Copied>,
+    /// Devices ticked on the Send screen, by fingerprint.
+    pub selected: std::collections::BTreeSet<String>,
     /// What will be sent. It stays after sending, for the next recipient.
     pub queue: Queue,
     /// "Clear history" was pressed and waits for a second click.
     pub confirm_clear: bool,
+    /// Which direction the History tab shows. `None` is both.
+    pub history_filter: Option<localsend_core::storage::HistoryDirection>,
     /// Translation key: why the last click on a device did nothing.
     pub hint: Option<&'static str>,
     pub probe: Option<Probe>,
@@ -630,6 +636,38 @@ impl AppModel {
             self.send(command, cx);
         }
         cx.notify();
+    }
+
+    pub fn filter_history(
+        &mut self,
+        filter: Option<localsend_core::storage::HistoryDirection>,
+        cx: &mut Context<Self>,
+    ) {
+        self.ui.history_filter = filter;
+        cx.notify();
+    }
+
+    pub fn toggle_selected(&mut self, fingerprint: &str, cx: &mut Context<Self>) {
+        if !self.ui.selected.remove(fingerprint) {
+            self.ui.selected.insert(fingerprint.to_string());
+        }
+        self.ui.hint = None;
+        cx.notify();
+    }
+
+    /// Sends the queue to every ticked device that is still listed.
+    pub fn send_to_selected(&mut self, cx: &mut Context<Self>) {
+        let Some(snapshot) = self.snapshot() else {
+            return;
+        };
+        let targets: Vec<String> = recipients(snapshot)
+            .into_iter()
+            .map(|r| r.fingerprint)
+            .filter(|f| self.ui.selected.contains(f))
+            .collect();
+        for fingerprint in targets {
+            self.send_to(&fingerprint, cx);
+        }
     }
 
     pub fn toggle_favorite(&mut self, fingerprint: &str, cx: &mut Context<Self>) {

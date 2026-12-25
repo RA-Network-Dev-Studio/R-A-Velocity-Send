@@ -121,6 +121,9 @@
     "badGroup": "Saisissez une adresse IPv4 multicast, p. ex. 224.0.0.167.",
     "emptyAlias": "Le nom de l’appareil ne peut pas être vide.",
     "languageList": "Choisir une langue",
-    "cannotCreateFolder": "Impossible de créer le dossier : {error}"
+    "cannotCreateFolder": "Impossible de créer le dossier : {error}",
+    "dropTitle": "Déposez des fichiers ou dossiers à envoyer sur le réseau local",
+    "textNote": "Note texte",
+    "sendSelected": "Envoyer {n} élément(s) à {m} appareil(s)"
   }
 }

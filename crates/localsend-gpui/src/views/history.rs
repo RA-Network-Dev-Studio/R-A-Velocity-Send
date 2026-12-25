@@ -8,6 +8,7 @@ use crate::theme::Theme;
 use gpui::{AnyElement, Entity, FontWeight, SharedString, div, prelude::*, px, uniform_list};
 use localsend_core::engine::Snapshot;
 use localsend_core::storage::{HistoryDirection, HistoryEntry};
+use ra_velocity_ui::{FONT_DISPLAY, icon};
 use std::hash::{DefaultHasher, Hash as _, Hasher as _};
 
 /// Every row has this height, as `uniform_list` requires.
@@ -23,6 +24,37 @@ pub fn screen(
 ) -> AnyElement {
     let lang = state.lang();
     let count = snapshot.history.entries.len();
+    let filter = state.ui.history_filter;
+    let shown: Vec<usize> = snapshot
+        .history
+        .entries
+        .iter()
+        .enumerate()
+        .filter(|(_, e)| filter.is_none_or(|f| e.direction == f))
+        .map(|(index, _)| index)
+        .collect();
+    let chips = [
+        (None, "filter-all", "All"),
+        (
+            Some(HistoryDirection::Sent),
+            "filter-sent",
+            tr(lang, "app.sent"),
+        ),
+        (
+            Some(HistoryDirection::Received),
+            "filter-received",
+            tr(lang, "app.received"),
+        ),
+    ]
+    .map(|(value, id, label)| {
+        let kind = if value == filter {
+            ButtonKind::Primary
+        } else {
+            ButtonKind::Secondary
+        };
+        button(id, label, kind, theme)
+            .on_click(on_click(model, move |m, cx| m.filter_history(value, cx)))
+    });
     let confirm = state.ui.confirm_clear && count > 0;
 
     let header = div()
@@ -34,6 +66,7 @@ pub fn screen(
             div()
                 .flex_1()
                 .min_w_0()
+                .font_family(FONT_DISPLAY)
                 .text_xl()
                 .font_weight(FontWeight::SEMIBOLD)
                 .child(tr(lang, "receiveHistoryPage.title")),
@@ -81,6 +114,7 @@ pub fn screen(
         .flex_col()
         .gap_2()
         .child(header)
+        .child(div().flex().gap_2().children(chips))
         .when(confirm, |this| {
             this.child(
                 div()
@@ -98,21 +132,25 @@ pub fn screen(
                 )
                 .into_any_element()
         } else {
-            list(count, model, theme)
+            list(shown, model, theme)
         })
         .into_any_element()
 }
 
-fn list(count: usize, model: &Entity<AppModel>, theme: Theme) -> AnyElement {
+/// `shown` holds the positions of the entries that pass the filter.
+fn list(shown: Vec<usize>, model: &Entity<AppModel>, theme: Theme) -> AnyElement {
     let model = model.clone();
-    uniform_list("history", count, move |range, _, cx| {
+    uniform_list("history", shown.len(), move |range, _, cx| {
         let state = model.read(cx);
         let Some(snapshot) = state.snapshot() else {
             return Vec::new();
         };
         let lang = state.lang();
         range
-            .filter_map(|index| Some((index, snapshot.history.entries.get(index)?)))
+            .filter_map(|row| {
+                let index = *shown.get(row)?;
+                Some((row, snapshot.history.entries.get(index)?))
+            })
             .map(|(index, entry)| row(index, entry, state.ui.copied, &model, lang, theme))
             .collect()
     })
@@ -205,23 +243,29 @@ fn row(
                 .flex_col()
                 .justify_center()
                 .gap_1()
-                .px_3()
-                .rounded_md()
+                .px_4()
+                .rounded(px(16.))
                 .border_1()
-                .border_color(theme.border)
+                .border_color(theme.rim)
                 .bg(theme.surface)
                 .child(
                     div()
                         .flex()
                         .items_center()
                         .gap_2()
+                        .child(icon(
+                            match entry.direction {
+                                HistoryDirection::Sent => "arrow-up-right",
+                                HistoryDirection::Received => "arrow-down-left",
+                            },
+                            15.,
+                            theme.accent,
+                        ))
                         .child(
                             div()
                                 .flex_none()
-                                .px_2()
-                                .rounded_sm()
-                                .bg(theme.raised)
                                 .text_xs()
+                                .text_color(theme.muted)
                                 .child(direction),
                         )
                         .child(

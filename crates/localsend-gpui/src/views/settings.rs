@@ -1,7 +1,7 @@
 //! The Settings screen. Choices apply at once; text fields apply with a button
 //! or Enter.
 
-use super::components::{ButtonKind, button, card, checkbox, on_click};
+use super::components::{ButtonKind, button, card, on_click};
 use super::send::Field;
 use super::text_input::{Submit, TextInput};
 use crate::app::{AppModel, Copied};
@@ -12,8 +12,10 @@ use gpui::{
     prelude::*,
 };
 use localsend_core::engine::Snapshot;
+use localsend_core::install;
 use localsend_core::paths::AppPaths;
 use localsend_core::settings::{DeviceKind, QuickSave, Settings, ThemeMode};
+use ra_velocity_ui::{FONT_DISPLAY, icon, switch};
 use std::net::Ipv4Addr;
 
 /// The card an input error belongs to.
@@ -226,7 +228,10 @@ fn apply_network(fields: &[Entity<TextInput>; 4], model: &Entity<AppModel>, cx: 
 }
 
 fn heading(title: &'static str) -> Div {
-    div().font_weight(FontWeight::SEMIBOLD).child(title)
+    div()
+        .font_family(FONT_DISPLAY)
+        .font_weight(FontWeight::SEMIBOLD)
+        .child(title)
 }
 
 fn label(text: &'static str, theme: Theme) -> Div {
@@ -278,10 +283,11 @@ fn toggle(
         .debug_selector(move || id.to_string())
         .flex()
         .items_center()
-        .gap_2()
+        .gap_3()
+        .py_1()
         .cursor_pointer()
-        .child(checkbox(checked, theme))
-        .child(div().min_w_0().text_sm().child(text))
+        .child(div().flex_1().min_w_0().text_sm().child(text))
+        .child(switch(checked, theme))
         .on_click(on_click(model, move |m, cx| m.change_settings(&change, cx)))
 }
 
@@ -290,17 +296,83 @@ pub fn screen(
     snapshot: &Snapshot,
     model: &Entity<AppModel>,
     inputs: &SettingsInputs,
+    wide: bool,
     theme: Theme,
 ) -> AnyElement {
+    let column = || {
+        div()
+            .min_w_0()
+            .flex()
+            .flex_col()
+            .gap_4()
+            .when(wide, |this| this.flex_1())
+    };
     div()
         .w_full()
         .flex()
-        .flex_col()
-        .gap_3()
-        .child(general(state, snapshot, model, inputs, theme))
-        .child(receiving(state, snapshot, model, inputs, theme))
-        .child(network(state, snapshot, model, inputs, theme))
+        .gap_4()
+        .when(!wide, |this| this.flex_col())
+        .child(
+            column()
+                .child(general(state, snapshot, model, inputs, theme))
+                .child(receiving(state, snapshot, model, inputs, theme)),
+        )
+        .child(
+            column()
+                .child(network(state, snapshot, model, inputs, theme))
+                .child(danger_zone(model, theme)),
+        )
         .into_any_element()
+}
+
+fn danger_zone(model: &Entity<AppModel>, theme: Theme) -> Div {
+    let model = model.clone();
+    card(theme)
+        .border_color(theme.danger.opacity(0.4))
+        .bg(theme.danger.opacity(0.08))
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap_2()
+                .child(icon("shield-alert", 18., theme.danger))
+                .child(heading("Danger Zone").text_color(theme.danger)),
+        )
+        .child(note(
+            "Opens the uninstaller, which finds and removes this app from your drives.",
+            theme,
+        ))
+        .child(
+            button("uninstall", "", ButtonKind::Danger, theme)
+                .w_full()
+                .child(icon("trash-2", 14., gpui::white()))
+                .child("Uninstall R&A Velocity Send")
+                .on_click(move |_, _, cx| {
+                    if let Err(message) = launch_uninstaller() {
+                        model.update(cx, |m, cx| {
+                            m.ui.notice = Some(message);
+                            cx.notify();
+                        });
+                    }
+                }),
+        )
+}
+
+/// A separate program, so cancelling there leaves this app as it was.
+fn launch_uninstaller() -> Result<(), String> {
+    let exe = std::env::current_exe().map_err(|e| format!("Cannot open the uninstaller: {e}"))?;
+    let uninstaller = exe.with_file_name(install::UNINSTALLER_NAME);
+    if !uninstaller.is_file() {
+        return Err(format!(
+            "No {} next to this program. A development build has nothing to uninstall: \
+             install with Setup first.",
+            install::UNINSTALLER_NAME
+        ));
+    }
+    std::process::Command::new(uninstaller)
+        .spawn()
+        .map(drop)
+        .map_err(|e| format!("Cannot open the uninstaller: {e}"))
 }
 
 fn error_line(state: &AppModel, section: Section, theme: Theme) -> Option<Div> {
