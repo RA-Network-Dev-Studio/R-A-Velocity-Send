@@ -124,6 +124,42 @@
     "cannotCreateFolder": "无法创建文件夹：{error}",
     "dropTitle": "拖放文件或文件夹，通过局域网发送",
     "textNote": "文本便签",
-    "sendSelected": "将 {n} 个项目发送到 {m} 台设备"
+    "sendSelected": "将 {n} 个项目发送到 {m} 台设备",
+    "tailscale": {
+      "title": "Tailscale",
+      "checking": "正在检查 Tailscale…",
+      "notFound": "此电脑上未找到 Tailscale",
+      "notFoundHint": "Tailscale 通过加密的私有网络连接您的设备。",
+      "install": "自动安装 Tailscale",
+      "installing": "正在安装…",
+      "installFailed": "安装失败：{error}",
+      "toolMissing": "未找到 {tool}。请从下载页面安装 Tailscale。",
+      "manualInstall": "在此系统上安装需要管理员权限。请在终端中运行下面的命令。",
+      "downloadPage": "下载页面",
+      "stopped": "您的电脑已安装 Tailscale，但它当前已关闭或断开连接",
+      "stoppedHint": "如果没有反应，请打开系统托盘中的 Tailscale 图标并连接或登录。",
+      "open": "打开 Tailscale",
+      "opening": "正在打开…",
+      "openFailed": "无法打开 Tailscale：{error}",
+      "refresh": "刷新状态",
+      "yourIp": "您的 Tailscale IP",
+      "tailnet": "Tailnet",
+      "devices": "Tailscale 设备",
+      "noPeers": "您的 tailnet 中还没有其他设备。",
+      "online": "在线",
+      "offline": "离线",
+      "send": "发送",
+      "connecting": "正在连接…",
+      "peerHint": "请在另一台设备上打开 R&A Velocity Send 或兼容的应用。",
+      "dropTitle": "拖放文件或文件夹，通过 Tailscale 发送"
+    }
+  },
+  "explorer": {
+    "setting": "在 Windows 资源管理器右键菜单中显示",
+    "title": "使用 R&A Velocity Send 发送",
+    "queue": "添加到传输队列",
+    "sendTo": "发送到 {alias}（{host}）",
+    "peerNotFound": "找不到 {peer}。文件仍在队列中。",
+    "missing": "要发送的文件已不存在。"
   }
 }

@@ -1,7 +1,9 @@
 //! Drives the real window, headless, with two engines talking over loopback.
 
-use super::{RootView, bind_keys};
+use super::{RootView, TrayMenu, bind_keys};
 use crate::app::{AppModel, Probe, Tab};
+use crate::ipc::IpcAction;
+use crate::tailscale::{TailscalePeer, TailscaleState};
 use gpui::{
     AppContext as _, Entity, ExternalPaths, FileDropEvent, Modifiers, TestAppContext,
     VisualTestContext, point, px,
@@ -343,6 +345,229 @@ fn history_lists_copies_deletes_and_clears_after_a_second_click(cx: &mut TestApp
     wait(cx, "the empty history", |_| {
         snapshot(&sender).history.entries.is_empty()
     });
+
+    runtime.block_on(async {
+        let _ = sender.send(Command::Shutdown).await;
+        let _ = receiver.send(Command::Shutdown).await;
+    });
+}
+
+#[gpui::test]
+fn hebrew_mirrors_the_window_and_the_text_fields(cx: &mut TestAppContext) {
+    let runtime = Runtime::new().unwrap();
+    let temp = Temp(std::env::temp_dir().join(format!("ls-ui-rtl-{}", std::process::id())));
+    let settings = Settings {
+        locale: Some("he".into()),
+        ..Settings::default()
+    };
+    let engine = start(&runtime, temp.0.join("device"), settings);
+    let (model, cx) = open(cx, engine.clone());
+    cx.run_until_parked();
+
+    let left = |cx: &mut VisualTestContext, id| cx.debug_bounds(id).unwrap().left();
+    assert!(left(cx, "tab-receive") > left(cx, "tab-settings"));
+    assert!(left(cx, "quick-off") > left(cx, "quick-on"));
+
+    // Clicks land on the right-aligned text: its end is at the right edge.
+    click(cx, "tab-send");
+    click(cx, "composer");
+    cx.simulate_input("abc");
+    cx.run_until_parked();
+    let field = cx.debug_bounds("composer").unwrap();
+    let y = field.center().y;
+    cx.simulate_click(point(field.left() + px(20.), y), Modifiers::none());
+    cx.simulate_input("<");
+    cx.run_until_parked();
+    cx.simulate_click(point(field.right() - px(14.), y), Modifiers::none());
+    cx.simulate_input(">");
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    model.read_with(cx, |m, _| {
+        assert_eq!(
+            m.ui.queue.send_items(),
+            [localsend_core::engine::SendItem::Text("<abc>".into())]
+        );
+    });
+
+    // Back to left-to-right without reopening the window.
+    model.update(cx, |m, cx| {
+        m.change_settings(|s| s.locale = Some("en".into()), cx)
+    });
+    wait(cx, "English", |cx| {
+        model.read_with(cx, |m, _| !m.lang().is_rtl())
+    });
+    cx.run_until_parked();
+    assert!(left(cx, "tab-receive") < left(cx, "tab-settings"));
+
+    runtime.block_on(async {
+        let _ = engine.send(Command::Shutdown).await;
+    });
+}
+
+#[gpui::test]
+fn the_tray_menu_fits_its_popup_in_both_directions(cx: &mut TestAppContext) {
+    let runtime = Runtime::new().unwrap();
+    let temp = Temp(std::env::temp_dir().join(format!("ls-ui-tray-{}", std::process::id())));
+    for locale in ["en", "he"] {
+        let settings = Settings {
+            locale: Some(locale.into()),
+            ..Settings::default()
+        };
+        let engine = start(&runtime, temp.0.join(locale), settings);
+        cx.executor().allow_parking();
+        let (tx, rx) = oneshot::channel();
+        tx.send(Ok(engine.clone())).unwrap();
+        let model = cx.new(|cx| AppModel::new(rx, cx));
+        let popup = gpui::size(px(268.), px(355.));
+        let window = cx.open_window(popup, |window, cx| {
+            TrayMenu::new(model.clone(), std::rc::Rc::new(|_, _| {}), window, cx)
+        });
+        let cx = &mut VisualTestContext::from_window(window.into(), cx);
+        wait(cx, "the engine", |cx| {
+            model.read_with(cx, |m, _| m.snapshot().is_some())
+        });
+        cx.run_until_parked();
+
+        for id in [
+            "tray-receive",
+            "tray-tailscale",
+            "tray-settings",
+            "tray-open",
+            "tray-quit",
+        ] {
+            let bounds = cx.debug_bounds(id).unwrap();
+            assert!(bounds.right() <= popup.width, "{locale} {id}: {bounds:?}");
+            assert!(bounds.bottom() <= popup.height, "{locale} {id}: {bounds:?}");
+        }
+        let open = cx.debug_bounds("tray-open").unwrap().left();
+        let quit = cx.debug_bounds("tray-quit").unwrap().left();
+        assert_eq!(open > quit, locale == "he");
+
+        runtime.block_on(async {
+            let _ = engine.send(Command::Shutdown).await;
+        });
+    }
+}
+
+/// Tests must not depend on what this computer has installed.
+fn fake_tailscale() -> TailscaleState {
+    TailscaleState::NotInstalled
+}
+
+#[gpui::test]
+fn the_tailscale_tab_follows_the_state_and_sends_to_a_peer(cx: &mut TestAppContext) {
+    let runtime = Runtime::new().unwrap();
+    let temp = Temp(std::env::temp_dir().join(format!("ls-ui-ts-{}", std::process::id())));
+    let sender = start(&runtime, temp.0.join("sender"), Settings::default());
+    let (model, cx) = open(cx, sender.clone());
+    model.update(cx, |m, _| m.ui.tailscale.detect = fake_tailscale);
+
+    click(cx, "tab-tailscale");
+    assert!(cx.debug_bounds("tailscale-install").is_some());
+
+    model.update(cx, |m, cx| {
+        m.ui.tailscale.state = TailscaleState::StoppedOrLoggedOut {
+            cli_path: "tailscale".into(),
+            detail: "NeedsLogin".into(),
+        };
+        cx.notify();
+    });
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("tailscale-open").is_some());
+    assert!(cx.debug_bounds("tailscale-refresh").is_some());
+
+    // Nothing listens here, so the send waits and then reports the refusal.
+    let peer = |name: &str, ip: &str, online| TailscalePeer {
+        name: name.into(),
+        ip: ip.into(),
+        os: "linux".into(),
+        online,
+    };
+    model.update(cx, |m, cx| {
+        m.ui.tailscale.state = TailscaleState::Running {
+            self_ip: Some("100.64.0.1".into()),
+            tailnet_name: Some("example.ts.net".into()),
+            peers: vec![
+                peer("nas", "127.0.0.2", true),
+                peer("phone", "100.64.0.3", false),
+            ],
+        };
+        cx.notify();
+    });
+    cx.run_until_parked();
+    // An empty queue connects to nobody.
+    click(cx, "peer-0");
+    model.read_with(cx, |m, _| {
+        assert_eq!(m.ui.hint, Some("app.hintEmpty"));
+        assert!(m.ui.tailscale.sends.is_empty());
+    });
+    drop_files(cx, &[]);
+    model.read_with(cx, |m, _| assert!(m.ui.tab == Tab::Tailscale));
+    model.update(cx, |m, cx| m.add_text("over the mesh", cx));
+    click(cx, "peer-send-0");
+    model.read_with(cx, |m, _| {
+        assert!(m.ui.tailscale.sends.contains_key("127.0.0.2"));
+    });
+    // An offline peer cannot be clicked.
+    click(cx, "peer-1");
+    model.read_with(cx, |m, _| assert_eq!(m.ui.tailscale.sends.len(), 1));
+
+    runtime.block_on(async {
+        let _ = sender.send(Command::Shutdown).await;
+    });
+}
+
+#[gpui::test]
+fn send_to_batches_a_selection_and_leaves_the_rest_of_the_queue(cx: &mut TestAppContext) {
+    let runtime = Runtime::new().unwrap();
+    let temp = Temp(std::env::temp_dir().join(format!("ls-ui-ipc-{}", std::process::id())));
+    let sender = start(&runtime, temp.0.join("sender"), Settings::default());
+    let receiver = start(
+        &runtime,
+        temp.0.join("receiver"),
+        Settings {
+            quick_save: QuickSave::On,
+            ..Settings::default()
+        },
+    );
+    let files: Vec<PathBuf> = ["old.txt", "one.txt", "two.txt"]
+        .iter()
+        .map(|name| {
+            let path = temp.0.join(name);
+            std::fs::write(&path, name).unwrap();
+            path
+        })
+        .collect();
+    let ServerStatus::Running { port } = snapshot(&receiver).server else {
+        panic!("the receiver has no server");
+    };
+    let target = format!("127.0.0.1:{port}");
+    let (model, cx) = open(cx, sender.clone());
+    model.update(cx, |m, cx| m.add_paths(vec![files[0].clone()], cx));
+
+    // Two processes, one per selected file. The peer is not known yet.
+    for path in &files[1..] {
+        let action = IpcAction::SendPathsToPeer {
+            target: target.clone(),
+            paths: vec![path.clone()],
+        };
+        model.update(cx, |m, cx| m.handle_ipc(action, cx));
+    }
+    model.read_with(cx, |m, _| {
+        assert!(m.ui.tab == Tab::Send);
+        assert_eq!(m.ui.pending.len(), 1);
+    });
+    cx.executor().advance_clock(Duration::from_secs(2));
+    wait(cx, "the files", |_| {
+        snapshot(&receiver)
+            .transfers
+            .iter()
+            .any(|t| t.state.is_finished())
+    });
+    let received = snapshot(&receiver);
+    assert_eq!(received.transfers.len(), 1, "one session for both files");
+    assert_eq!(received.transfers[0].files.len(), 2);
+    model.read_with(cx, |m, _| assert!(m.ui.pending.is_empty()));
 
     runtime.block_on(async {
         let _ = sender.send(Command::Shutdown).await;

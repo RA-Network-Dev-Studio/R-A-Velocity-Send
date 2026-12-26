@@ -124,6 +124,42 @@
     "cannotCreateFolder": "לא ניתן ליצור את התיקייה: {error}",
     "dropTitle": "גררו לכאן קבצים או תיקיות לשליחה ברשת המקומית",
     "textNote": "הערת טקסט",
-    "sendSelected": "שליחת {n} פריטים אל {m} מכשירים"
+    "sendSelected": "שליחת {n} פריטים אל {m} מכשירים",
+    "tailscale": {
+      "title": "Tailscale",
+      "checking": "בודק את Tailscale…",
+      "notFound": "Tailscale לא נמצא במחשב הזה",
+      "notFoundHint": "Tailscale מחבר את המכשירים שלך ברשת פרטית ומוצפנת.",
+      "install": "התקנה אוטומטית של Tailscale",
+      "installing": "מתקין…",
+      "installFailed": "ההתקנה נכשלה: {error}",
+      "toolMissing": "‏{tool} לא נמצא. יש להתקין את Tailscale מדף ההורדה.",
+      "manualInstall": "ההתקנה במערכת הזו דורשת הרשאות מנהל. יש להריץ במסוף את הפקודה שלמטה.",
+      "downloadPage": "דף ההורדה",
+      "stopped": "Tailscale מותקן במחשב, אבל כרגע הוא סגור או מנותק",
+      "stoppedHint": "אם לא קורה כלום, יש לפתוח את סמל Tailscale במגש המערכת ולהתחבר.",
+      "open": "פתיחת Tailscale",
+      "opening": "פותח…",
+      "openFailed": "לא ניתן לפתוח את Tailscale: {error}",
+      "refresh": "רענון המצב",
+      "yourIp": "כתובת ה־Tailscale שלך",
+      "tailnet": "רשת Tailnet",
+      "devices": "מכשירי Tailscale",
+      "noPeers": "עדיין אין מכשירים נוספים ברשת שלך.",
+      "online": "מחובר",
+      "offline": "לא מחובר",
+      "send": "שליחה",
+      "connecting": "מתחבר…",
+      "peerHint": "יש לפתוח במכשיר השני את R&A Velocity Send או אפליקציה תואמת.",
+      "dropTitle": "גרירת קבצים או תיקיות לשליחה דרך Tailscale"
+    }
+  },
+  "explorer": {
+    "setting": "הצגה בתפריט הלחיצה הימנית של סייר Windows",
+    "title": "שליחה עם R&A Velocity Send",
+    "queue": "הוספה לתור ההעברה",
+    "sendTo": "שליחה אל {alias} ‏({host})",
+    "peerNotFound": "לא ניתן למצוא את {peer}. הקבצים עדיין בתור.",
+    "missing": "הקובץ לשליחה כבר לא קיים."
   }
 }

@@ -1,6 +1,6 @@
 //! The Receive screen: what is happening now, above who this device is.
 
-use super::components::{ButtonKind, button, card, on_click};
+use super::components::{ButtonKind, Mirror as _, button, card, on_click};
 use super::transfers;
 use crate::app::{AppModel, Copied, Message, Tab};
 use crate::format;
@@ -66,6 +66,7 @@ pub fn screen(
         .flex()
         .gap_4()
         .when(!wide, |this| this.flex_col())
+        .mirror(wide && lang.is_rtl())
         .child(beacon(state, snapshot, model, theme).when(wide, |this| this.flex_1().min_w_0()))
         .child(side.when(wide, |this| this.w(px(420.)).flex_none()))
         .into_any_element()
@@ -161,6 +162,7 @@ fn beacon(state: &AppModel, snapshot: &Snapshot, model: &Entity<AppModel>, theme
             .items_center()
             .gap_2()
             .max_w_full()
+            .mirror(lang.is_rtl())
             .px_3()
             .py_2()
             .rounded_full()
@@ -201,6 +203,7 @@ fn beacon(state: &AppModel, snapshot: &Snapshot, model: &Entity<AppModel>, theme
                 .items_center()
                 .justify_center()
                 .gap_2()
+                .mirror(lang.is_rtl())
                 .max_w_full()
                 .child(
                     div()
@@ -244,6 +247,7 @@ fn beacon(state: &AppModel, snapshot: &Snapshot, model: &Entity<AppModel>, theme
                 .flex_wrap()
                 .justify_center()
                 .gap_2()
+                .mirror(lang.is_rtl())
                 .child(pill(
                     "copy-address",
                     "wifi",
@@ -333,6 +337,7 @@ fn quick_save(
             .flex()
             .items_center()
             .gap_2()
+            .mirror(lang.is_rtl())
             .pt_3()
             .border_t_1()
             .border_color(theme.border)
@@ -369,6 +374,7 @@ fn quick_save(
             div()
                 .flex()
                 .gap_1()
+                .mirror(lang.is_rtl())
                 .p_1()
                 .rounded(px(16.))
                 .border_1()
@@ -404,6 +410,7 @@ fn link_card(snapshot: &Snapshot, model: &Entity<AppModel>, lang: Lang, theme: T
             .flex()
             .justify_between()
             .gap_3()
+            .mirror(lang.is_rtl())
             .py_2()
             .border_b_1()
             .border_color(theme.border)
@@ -424,6 +431,7 @@ fn link_card(snapshot: &Snapshot, model: &Entity<AppModel>, lang: Lang, theme: T
             div().pt_2().flex().child(
                 button("go-send", "", ButtonKind::Primary, theme)
                     .flex_1()
+                    .mirror(lang.is_rtl())
                     .child(icon("send", 14., theme.on_accent))
                     .child(tr(lang, "sendTab.title"))
                     .on_click(on_click(model, |m, cx| m.show_tab(Tab::Send, cx))),
@@ -470,6 +478,7 @@ fn message_card(
                 .flex()
                 .justify_end()
                 .gap_2()
+                .mirror(lang.is_rtl())
                 .child(
                     button(
                         ("close-message", id as usize),

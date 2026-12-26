@@ -163,6 +163,10 @@ impl Uninstaller {
                     .await;
                 errors.extend(result.err());
             }
+            // Also for portable copies, which have no shortcuts to remove.
+            cx.background_executor()
+                .spawn(async { install::remove_context_menu() })
+                .await;
             if unregister {
                 report(
                     cx,

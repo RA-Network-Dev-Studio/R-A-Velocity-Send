@@ -3,12 +3,15 @@
 use crate::address;
 use crate::devices::recipients;
 use crate::i18n::{Lang, tr, trf};
+use crate::ipc::IpcAction;
 use crate::staging::{self, Queue};
+use crate::tailscale::{self, Job, PEER_PORT, PeerSend, Progress, TailscaleState, TailscaleUi};
 use crate::views::SettingsSection;
 use gpui::{ClipboardItem, Context, PathPromptOptions, ScrollHandle, point, px};
 use localsend_core::engine::ServerStatus;
 use localsend_core::engine::{
-    Command, CommandError, Direction, EngineHandle, Event, Snapshot, Transfer, TransferState,
+    Command, CommandError, Direction, EngineHandle, Event, SendItem, Snapshot, Transfer,
+    TransferState,
 };
 use localsend_core::settings::{QuickSave, Settings, ThemeMode};
 use std::collections::{HashSet, VecDeque};
@@ -24,6 +27,10 @@ const COPIED_FEEDBACK: Duration = Duration::from_millis(1500);
 /// Longer than the engine takes to try both protocols.
 const PROBE_GIVE_UP: Duration = Duration::from_secs(15);
 const QUIT_GIVE_UP: Duration = Duration::from_secs(3);
+/// Explorer starts one process per selected file: wait for the rest of them.
+const SEND_BATCH: Duration = Duration::from_millis(1000);
+/// How long discovery may take to find the target of `--send-to`.
+const FIND_GIVE_UP: Duration = Duration::from_secs(30);
 
 pub enum Connection {
     Starting,
@@ -38,6 +45,7 @@ pub enum Tab {
     Send,
     History,
     Settings,
+    Tailscale,
 }
 
 /// Identifies the copy button that was pressed last.
@@ -63,6 +71,36 @@ pub struct Message {
     pub id: u64,
     pub sender: String,
     pub text: String,
+}
+
+/// A `--send-to` request that waits for its batch, its peer, or its turn.
+pub struct PendingSend {
+    /// A fingerprint or a host.
+    pub target: String,
+    pub paths: Vec<PathBuf>,
+    /// Counts additions, so only the last one's timer ends the batch.
+    generation: u64,
+    ready: bool,
+    probed: bool,
+}
+
+/// The fingerprint of the listed device that `target` names.
+fn resolve(snapshot: &Snapshot, target: &str) -> Option<String> {
+    let devices = &snapshot.devices;
+    devices
+        .iter()
+        .find(|d| d.fingerprint == target)
+        .or_else(|| {
+            devices
+                .iter()
+                .find(|d| d.host == target || format!("{}:{}", d.host, d.port) == target)
+        })
+        .map(|d| d.fingerprint.clone())
+}
+
+/// Whether `target` is worth connecting to, rather than a fingerprint.
+fn is_host(target: &str) -> bool {
+    target.len() < 32 || !target.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-')
 }
 
 /// What the UI remembers on top of the engine's snapshot.
@@ -103,8 +141,10 @@ pub struct Ui {
     /// An invalid value in a settings field, as a translation key.
     pub settings_error: Option<(SettingsSection, &'static str)>,
     pub languages_open: bool,
+    pub tailscale: TailscaleUi,
     /// Unknown until the tray has started or failed.
     pub tray_available: Option<bool>,
+    pub pending: Vec<PendingSend>,
 }
 
 impl Ui {
@@ -186,6 +226,9 @@ impl Ui {
                 direction: Direction::Outgoing,
                 ..
             } => self.starting.clear(),
+            // A Tailscale send that got no answer says so on its own card.
+            Event::CommandFailed(CommandError::Network(error))
+                if self.tailscale.fail_send(&error) => {}
             Event::CommandFailed(error) => {
                 self.starting.clear();
                 match (&self.probe, error) {
@@ -271,6 +314,8 @@ impl AppModel {
                 let updated = this.update(cx, |model, cx| {
                     model.ui.check_probe(&snapshot);
                     model.connection = Connection::Ready(Box::new(snapshot));
+                    model.deliver_tailscale_sends(cx);
+                    model.deliver_pending_sends(cx);
                     cx.notify();
                 });
                 if updated.is_err() || state.changed().await.is_err() {
@@ -453,6 +498,9 @@ impl AppModel {
         self.ui.tab = tab;
         self.ui.settings_error = None;
         self.ui.confirm_clear = false;
+        if tab == Tab::Tailscale {
+            self.check_tailscale(cx);
+        }
         cx.notify();
     }
 
@@ -556,6 +604,140 @@ impl AppModel {
         cx.notify();
     }
 
+    /// Carries out what a command line, ours or a second copy's, asked for.
+    pub fn handle_ipc(&mut self, action: IpcAction, cx: &mut Context<Self>) {
+        match action {
+            IpcAction::Activate => {}
+            IpcAction::QueuePaths { paths } => {
+                self.show_tab(Tab::Send, cx);
+                self.add_paths(paths, cx);
+            }
+            IpcAction::SendPathsToPeer { target, paths } => {
+                self.show_tab(Tab::Send, cx);
+                self.add_paths(paths.clone(), cx);
+                self.queue_send(target, paths, cx);
+            }
+        }
+    }
+
+    /// Only these paths are sent, never whatever else is in the queue.
+    fn queue_send(&mut self, target: String, paths: Vec<PathBuf>, cx: &mut Context<Self>) {
+        let found = self.ui.pending.iter().position(|p| p.target == target);
+        let new = found.is_none();
+        let at = found.unwrap_or_else(|| {
+            self.ui.pending.push(PendingSend {
+                target: target.clone(),
+                paths: Vec::new(),
+                generation: 0,
+                ready: false,
+                probed: false,
+            });
+            self.ui.pending.len() - 1
+        });
+        let pending = &mut self.ui.pending[at];
+        for path in paths {
+            if !pending.paths.contains(&path) {
+                pending.paths.push(path);
+            }
+        }
+        pending.generation += 1;
+        pending.ready = false;
+        let generation = pending.generation;
+        let key = target.clone();
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(SEND_BATCH).await;
+            let _ = this.update(cx, |model, cx| {
+                let pending = model.ui.pending.iter_mut().find(|p| p.target == key);
+                if let Some(pending) = pending.filter(|p| p.generation == generation) {
+                    pending.ready = true;
+                    model.deliver_pending_sends(cx);
+                }
+            });
+        })
+        .detach();
+        if new {
+            self.give_up_later(target, cx);
+        }
+    }
+
+    fn give_up_later(&mut self, target: String, cx: &mut Context<Self>) {
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(FIND_GIVE_UP).await;
+            let _ = this.update(cx, |model, cx| {
+                let Some(at) = model.ui.pending.iter().position(|p| p.target == target) else {
+                    return;
+                };
+                let snapshot = model.snapshot();
+                if snapshot.is_some_and(|s| resolve(s, &target).is_some()) {
+                    // Found, and waiting for the running send to finish.
+                    return;
+                }
+                let favorite = snapshot.is_some_and(|s| s.favorites.get(&target).is_some());
+                let pending = model.ui.pending.remove(at);
+                if favorite {
+                    // The engine knows a favorite's last address.
+                    model.send_paths(target.clone(), pending.paths, cx);
+                } else {
+                    let name: String = target.chars().take(16).collect();
+                    let args = [("peer", name.as_str())];
+                    model.ui.notice = Some(trf(model.lang(), "explorer.peerNotFound", &args));
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// Starts the `--send-to` requests whose peer is there and free.
+    fn deliver_pending_sends(&mut self, cx: &mut Context<Self>) {
+        let mut at = 0;
+        while at < self.ui.pending.len() {
+            let Some(snapshot) = self.snapshot() else {
+                return;
+            };
+            let pending = &self.ui.pending[at];
+            let found = resolve(snapshot, &pending.target);
+            match found {
+                Some(fingerprint) if pending.ready => {
+                    if self.ui.is_sending(snapshot, &fingerprint) {
+                        at += 1;
+                    } else {
+                        let pending = self.ui.pending.remove(at);
+                        self.send_paths(fingerprint, pending.paths, cx);
+                    }
+                }
+                None if !pending.probed && is_host(&pending.target) => {
+                    let address = address::parse(&pending.target, snapshot.settings.port);
+                    self.ui.pending[at].probed = true;
+                    if let Ok(address) = address {
+                        let command = Command::ProbeDevice {
+                            host: address.host,
+                            port: address.port,
+                            protocol: address.protocol,
+                        };
+                        self.send(command, cx);
+                    }
+                    at += 1;
+                }
+                _ => at += 1,
+            }
+        }
+    }
+
+    fn send_paths(&mut self, fingerprint: String, paths: Vec<PathBuf>, cx: &mut Context<Self>) {
+        let items: Vec<SendItem> = paths
+            .into_iter()
+            .filter(|p| p.exists())
+            .map(SendItem::Path)
+            .collect();
+        if items.is_empty() {
+            self.ui.notice = Some(tr(self.lang(), "explorer.missing").to_string());
+        } else {
+            self.start_send(fingerprint, items, cx);
+        }
+        cx.notify();
+    }
+
     /// `false` if the text is blank.
     pub fn add_text(&mut self, text: &str, cx: &mut Context<Self>) -> bool {
         let added = self.ui.queue.add_text(text);
@@ -611,11 +793,8 @@ impl AppModel {
         cx.notify();
     }
 
-    pub fn send_to(&mut self, fingerprint: &str, cx: &mut Context<Self>) {
-        let Some(snapshot) = self.snapshot() else {
-            return;
-        };
-        let sending = self.ui.is_sending(snapshot, fingerprint);
+    /// Whether the queue can be sent. If not, the hint says why.
+    fn check_queue(&mut self) -> bool {
         let totals = self.ui.queue.totals();
         self.ui.hint = if self.ui.queue.is_empty() {
             Some("app.hintEmpty")
@@ -624,17 +803,208 @@ impl AppModel {
         } else {
             None
         };
-        if self.ui.hint.is_none() && !sending {
-            self.ui.starting.insert(fingerprint.to_string());
-            // The progress card appears at the top.
-            self.ui.scroll.set_offset(point(px(0.), px(0.)));
-            let command = Command::Send {
-                fingerprint: fingerprint.to_string(),
-                items: self.ui.queue.send_items(),
-                pin: None,
-            };
-            self.send(command, cx);
+        self.ui.hint.is_none()
+    }
+
+    pub fn send_to(&mut self, fingerprint: &str, cx: &mut Context<Self>) {
+        let Some(snapshot) = self.snapshot() else {
+            return;
+        };
+        let sending = self.ui.is_sending(snapshot, fingerprint);
+        if self.check_queue() && !sending {
+            self.start_send(fingerprint.to_string(), self.ui.queue.send_items(), cx);
         }
+        cx.notify();
+    }
+
+    fn start_send(&mut self, fingerprint: String, items: Vec<SendItem>, cx: &mut Context<Self>) {
+        self.ui.starting.insert(fingerprint.clone());
+        // The progress card appears at the top.
+        self.ui.scroll.set_offset(point(px(0.), px(0.)));
+        let command = Command::Send {
+            fingerprint,
+            items,
+            pin: None,
+        };
+        self.send(command, cx);
+    }
+
+    /// Sends the queue to a Tailscale address, connecting to it first if needed.
+    pub fn send_to_tailscale(&mut self, ip: &str, cx: &mut Context<Self>) {
+        let waiting = matches!(
+            self.ui.tailscale.sends.get(ip),
+            Some(PeerSend::Connecting { .. })
+        );
+        if waiting || self.snapshot().is_none() {
+            return;
+        }
+        if !self.check_queue() {
+            cx.notify();
+            return;
+        }
+        let known = self.snapshot().and_then(|s| {
+            s.devices
+                .iter()
+                .find(|d| d.host == ip && d.port == PEER_PORT)
+                .map(|d| d.fingerprint.clone())
+        });
+        if let Some(fingerprint) = known {
+            self.ui.tailscale.sends.remove(ip);
+            self.send_to(&fingerprint, cx);
+            return;
+        }
+        self.ui.tailscale.next_send += 1;
+        let id = self.ui.tailscale.next_send;
+        // Taken now, so that later changes to the queue do not travel.
+        let items = self.ui.queue.send_items();
+        let send = PeerSend::Connecting { id, items };
+        self.ui.tailscale.sends.insert(ip.to_string(), send);
+        let command = Command::ProbeDevice {
+            host: ip.to_string(),
+            port: PEER_PORT,
+            protocol: None,
+        };
+        self.send(command, cx);
+        let ip = ip.to_string();
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(PROBE_GIVE_UP).await;
+            let _ = this.update(cx, |model, cx| {
+                let text = tr(model.lang(), "app.noAnswer").to_string();
+                let send = model.ui.tailscale.sends.get_mut(&ip);
+                if let Some(send) = send
+                    && matches!(send, PeerSend::Connecting { id: now, .. } if *now == id)
+                {
+                    *send = PeerSend::Failed(text);
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    /// Starts the sends whose peer has answered.
+    fn deliver_tailscale_sends(&mut self, cx: &mut Context<Self>) {
+        let Connection::Ready(snapshot) = &self.connection else {
+            return;
+        };
+        let answered: Vec<(String, String)> = snapshot
+            .devices
+            .iter()
+            .filter(|d| d.port == PEER_PORT)
+            .filter(|d| {
+                matches!(
+                    self.ui.tailscale.sends.get(&d.host),
+                    Some(PeerSend::Connecting { .. })
+                )
+            })
+            .map(|d| (d.host.clone(), d.fingerprint.clone()))
+            .collect();
+        for (ip, fingerprint) in answered {
+            if let Some(PeerSend::Connecting { items, .. }) = self.ui.tailscale.sends.remove(&ip) {
+                self.start_send(fingerprint, items, cx);
+            }
+        }
+    }
+
+    /// Asks Tailscale for its state. The last answer stays on screen meanwhile.
+    pub fn check_tailscale(&mut self, cx: &mut Context<Self>) {
+        if self.ui.tailscale.probing {
+            return;
+        }
+        self.ui.tailscale.probing = true;
+        let detect = self.ui.tailscale.detect;
+        let found = cx.background_executor().spawn(async move { detect() });
+        cx.spawn(async move |this, cx| {
+            let state = found.await;
+            let _ = this.update(cx, |model, cx| {
+                model.ui.tailscale.probing = false;
+                if matches!(state, TailscaleState::Running { .. }) {
+                    model.ui.tailscale.failure = None;
+                    model.ui.tailscale.log.clear();
+                }
+                model.ui.tailscale.state = state;
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    pub fn open_tailscale(&mut self, cx: &mut Context<Self>) {
+        let TailscaleState::StoppedOrLoggedOut { cli_path, .. } = &self.ui.tailscale.state else {
+            return;
+        };
+        if self.ui.tailscale.job.is_none() {
+            let progress = tailscale::launch(cli_path);
+            self.follow_tailscale(Job::Opening, progress, cx);
+        }
+    }
+
+    pub fn install_tailscale(&mut self, cx: &mut Context<Self>) {
+        if self.ui.tailscale.job.is_none() {
+            self.follow_tailscale(Job::Installing, tailscale::install(), cx);
+        }
+    }
+
+    /// Shows a job's output, then looks again.
+    fn follow_tailscale(
+        &mut self,
+        job: Job,
+        mut progress: tokio::sync::mpsc::UnboundedReceiver<Progress>,
+        cx: &mut Context<Self>,
+    ) {
+        self.ui.tailscale.job = Some(job);
+        self.ui.tailscale.failure = None;
+        self.ui.tailscale.log.clear();
+        cx.spawn(async move |this, cx| {
+            while let Some(step) = progress.recv().await {
+                let updated = this.update(cx, |model, cx| {
+                    match step {
+                        Progress::Line(line) => {
+                            // `tailscale up` asks for a login this way.
+                            if job == Job::Opening
+                                && let Some(at) = line.find("https://login.tailscale.com/")
+                                && let Some(url) = line[at..].split_whitespace().next()
+                            {
+                                cx.open_url(url);
+                            }
+                            model.ui.tailscale.push_log(line);
+                        }
+                        Progress::Done(result) => {
+                            model.ui.tailscale.job = None;
+                            model.ui.tailscale.failure = result.err();
+                            model.check_tailscale(cx);
+                        }
+                    }
+                    cx.notify();
+                });
+                if updated.is_err() {
+                    return;
+                }
+            }
+            if job != Job::Opening {
+                return;
+            }
+            // The app needs a moment to connect.
+            for seconds in [2, 3, 5, 10] {
+                cx.background_executor()
+                    .timer(Duration::from_secs(seconds))
+                    .await;
+                let running = this.update(cx, |model, cx| {
+                    let running =
+                        matches!(model.ui.tailscale.state, TailscaleState::Running { .. });
+                    if !running {
+                        model.check_tailscale(cx);
+                    }
+                    running
+                });
+                if running.unwrap_or(true) {
+                    return;
+                }
+            }
+        })
+        .detach();
         cx.notify();
     }
 

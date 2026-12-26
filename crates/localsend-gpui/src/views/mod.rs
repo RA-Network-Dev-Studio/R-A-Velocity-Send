@@ -5,6 +5,7 @@ mod receive;
 mod send;
 mod settings;
 mod shell;
+mod tailscale;
 mod text_input;
 mod transfers;
 mod tray_menu;

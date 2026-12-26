@@ -83,6 +83,8 @@ pub struct TextInput {
     text: String,
     placeholder: SharedString,
     multiline: bool,
+    /// Lines are aligned to the right.
+    rtl: bool,
     /// Byte offsets.
     selection: Range<usize>,
     reversed: bool,
@@ -115,12 +117,50 @@ impl TextInput {
         }
     }
 
+    pub fn set_rtl(&mut self, rtl: bool, cx: &mut Context<Self>) {
+        if self.rtl != rtl {
+            self.rtl = rtl;
+            cx.notify();
+        }
+    }
+
+    /// How far right alignment moves one visual row of `line`.
+    fn shift(&self, line: &WrappedLine, row: usize) -> Pixels {
+        let Some(bounds) = self.bounds.filter(|_| self.rtl) else {
+            return px(0.);
+        };
+        let layout = &line.unwrapped_layout;
+        // Where a wrap starts in the unwrapped line.
+        let wrap = |index: usize| {
+            line.wrap_boundaries
+                .get(index)
+                .map(|b| layout.runs[b.run_ix].glyphs[b.glyph_ix].position.x)
+        };
+        let start = row.checked_sub(1).and_then(wrap).unwrap_or_default();
+        let end = wrap(row).unwrap_or(layout.width);
+        bounds.size.width - (end - start)
+    }
+
+    /// The same, for the row at height `y` of the whole text.
+    fn shift_at(&self, y: Pixels) -> Pixels {
+        let mut top = px(0.);
+        for line in &self.lines {
+            let height = line.size(self.line_height).height;
+            if y < top + height {
+                return self.shift(line, ((y - top) / self.line_height) as usize);
+            }
+            top += height;
+        }
+        px(0.)
+    }
+
     pub fn new(placeholder: &'static str, multiline: bool, cx: &mut Context<Self>) -> Self {
         Self {
             focus: cx.focus_handle(),
             text: String::new(),
             placeholder: placeholder.into(),
             multiline,
+            rtl: false,
             selection: 0..0,
             reversed: false,
             marked: None,
@@ -198,7 +238,8 @@ impl TextInput {
             if offset <= end {
                 let at = line.position_for_index(offset - start, self.line_height);
                 let at = at.unwrap_or_default();
-                return point(at.x, at.y + top);
+                let row = (at.y / self.line_height).round() as usize;
+                return point(at.x + self.shift(line, row), at.y + top);
             }
             start = end + 1;
             top += line.size(self.line_height).height;
@@ -216,7 +257,9 @@ impl TextInput {
         for line in &self.lines {
             let height = line.size(self.line_height).height;
             if position.y < top + height {
-                let local = point(position.x, position.y - top);
+                let y = position.y - top;
+                let row = (y / self.line_height) as usize;
+                let local = point(position.x - self.shift(line, row), y);
                 let (Ok(index) | Err(index)) =
                     line.closest_index_for_position(local, self.line_height);
                 let mut offset = (start + index).min(self.text.len());
@@ -659,7 +702,11 @@ impl Element for TextElement {
             let mut row = start.y;
             // One rectangle for each visual row.
             while row <= end.y {
-                let left = if row == start.y { start.x } else { px(0.) };
+                let left = if row == start.y {
+                    start.x
+                } else {
+                    input.shift_at(row)
+                };
                 let right = if row == end.y {
                     end.x
                 } else {
@@ -676,11 +723,15 @@ impl Element for TextElement {
             }
         }
 
-        let cursor = if input.text.is_empty() {
-            point(px(0.), px(0.))
-        } else {
+        let mut cursor = if !input.text.is_empty() {
             input.position(input.cursor())
+        } else if input.rtl {
+            point(bounds.size.width, px(0.))
+        } else {
+            point(px(0.), px(0.))
         };
+        // At the right edge it would be clipped.
+        cursor.x = cursor.x.min(bounds.size.width - px(1.5));
         if focus.is_focused(window) && input.selection.is_empty() {
             window.paint_quad(fill(
                 Bounds::new(bounds.origin + cursor, size(px(1.5), line_height)),
@@ -694,9 +745,14 @@ impl Element for TextElement {
         let lines = self
             .0
             .update(cx, |input, _| std::mem::take(&mut input.lines));
+        let align = if self.0.read(cx).rtl {
+            TextAlign::Right
+        } else {
+            TextAlign::Left
+        };
         let mut origin = bounds.origin;
         for line in &lines {
-            if let Err(error) = line.paint(origin, line_height, TextAlign::Left, None, window, cx) {
+            if let Err(error) = line.paint(origin, line_height, align, Some(bounds), window, cx) {
                 tracing::warn!("cannot paint text: {error}");
             }
             origin.y += line.size(line_height).height;

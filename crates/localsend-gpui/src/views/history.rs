@@ -1,6 +1,6 @@
 //! The History tab: everything sent and received, newest first.
 
-use super::components::{ButtonKind, button, card, on_click};
+use super::components::{ButtonKind, Mirror as _, button, card, on_click};
 use crate::app::{AppModel, Copied};
 use crate::format;
 use crate::i18n::{Lang, tr, trf};
@@ -62,6 +62,7 @@ pub fn screen(
         .flex_wrap()
         .items_center()
         .gap_2()
+        .mirror(lang.is_rtl())
         .child(
             div()
                 .flex_1()
@@ -114,7 +115,7 @@ pub fn screen(
         .flex_col()
         .gap_2()
         .child(header)
-        .child(div().flex().gap_2().children(chips))
+        .child(div().flex().gap_2().mirror(lang.is_rtl()).children(chips))
         .when(confirm, |this| {
             this.child(
                 div()
@@ -235,6 +236,7 @@ fn row(
     div()
         .h(px(ROW))
         .w_full()
+        .align_text(lang.is_rtl())
         .py_1()
         .child(
             div()
@@ -253,6 +255,7 @@ fn row(
                         .flex()
                         .items_center()
                         .gap_2()
+                        .mirror(lang.is_rtl())
                         .child(icon(
                             match entry.direction {
                                 HistoryDirection::Sent => "arrow-up-right",
@@ -291,6 +294,7 @@ fn row(
                         .flex()
                         .justify_end()
                         .gap_2()
+                        .mirror(lang.is_rtl())
                         .children(open)
                         .children(reveal)
                         .children(copy)

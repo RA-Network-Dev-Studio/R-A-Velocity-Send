@@ -124,6 +124,42 @@
     "cannotCreateFolder": "Ordner kann nicht angelegt werden: {error}",
     "dropTitle": "Dateien oder Ordner zum Senden über das LAN hier ablegen",
     "textNote": "Textnotiz",
-    "sendSelected": "{n} Element(e) an {m} Gerät(e) senden"
+    "sendSelected": "{n} Element(e) an {m} Gerät(e) senden",
+    "tailscale": {
+      "title": "Tailscale",
+      "checking": "Tailscale wird geprüft…",
+      "notFound": "Tailscale wurde auf diesem Computer nicht gefunden",
+      "notFoundHint": "Tailscale verbindet deine Geräte über ein privates, verschlüsseltes Netzwerk.",
+      "install": "Tailscale automatisch installieren",
+      "installing": "Wird installiert…",
+      "installFailed": "Die Installation ist fehlgeschlagen: {error}",
+      "toolMissing": "{tool} wurde nicht gefunden. Installiere Tailscale über die Download-Seite.",
+      "manualInstall": "Auf diesem System braucht die Installation Administratorrechte. Führe den folgenden Befehl in einem Terminal aus.",
+      "downloadPage": "Download-Seite",
+      "stopped": "Tailscale ist auf deinem Computer installiert, aber derzeit geschlossen oder getrennt",
+      "stoppedHint": "Falls nichts passiert, öffne das Tailscale-Symbol im Infobereich und verbinde dich oder melde dich an.",
+      "open": "Tailscale öffnen",
+      "opening": "Wird geöffnet…",
+      "openFailed": "Tailscale konnte nicht geöffnet werden: {error}",
+      "refresh": "Status aktualisieren",
+      "yourIp": "Deine Tailscale-IP",
+      "tailnet": "Tailnet",
+      "devices": "Tailscale-Geräte",
+      "noPeers": "Noch keine weiteren Geräte in deinem Tailnet.",
+      "online": "Online",
+      "offline": "Offline",
+      "send": "Senden",
+      "connecting": "Verbinden…",
+      "peerHint": "Öffne R&A Velocity Send oder eine kompatible App auf dem anderen Gerät.",
+      "dropTitle": "Dateien oder Ordner ablegen, um sie über Tailscale zu senden"
+    }
+  },
+  "explorer": {
+    "setting": "Im Kontextmenü des Windows-Explorers anzeigen",
+    "title": "Mit R&A Velocity Send senden",
+    "queue": "Zur Warteschlange hinzufügen",
+    "sendTo": "An {alias} senden ({host})",
+    "peerNotFound": "{peer} wurde nicht gefunden. Die Dateien bleiben in der Warteschlange.",
+    "missing": "Die zu sendende Datei existiert nicht mehr."
   }
 }

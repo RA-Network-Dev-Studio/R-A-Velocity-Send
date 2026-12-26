@@ -21,6 +21,10 @@ impl Backend {
         Ok(Self { runtime })
     }
 
+    pub fn block_on<T>(&self, future: impl Future<Output = T>) -> T {
+        self.runtime.block_on(future)
+    }
+
     /// For services that must run on the same runtime, such as the Linux tray.
     pub fn runtime(&self) -> tokio::runtime::Handle {
         self.runtime.handle().clone()

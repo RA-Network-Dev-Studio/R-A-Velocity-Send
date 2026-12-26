@@ -274,6 +274,21 @@ pub fn button(
     base.child(label.into())
 }
 
+/// The one action a screen asks for: a large primary button with a halo.
+pub fn glow_button(
+    id: impl Into<ElementId>,
+    label: impl Into<SharedString>,
+    theme: Theme,
+) -> Stateful<Div> {
+    button(id, label, ButtonKind::Primary, theme)
+        .px_6()
+        .py_3()
+        .shadow(vec![
+            shadow(0., 28., 0., alpha(theme.accent, 0.55)),
+            shadow(10., 24., -8., alpha(theme.accent2, 0.6)),
+        ])
+}
+
 pub fn checkbox(checked: bool, theme: Theme) -> Div {
     div()
         .flex_none()

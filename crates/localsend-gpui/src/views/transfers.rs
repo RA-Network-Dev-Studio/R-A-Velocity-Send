@@ -1,6 +1,6 @@
 //! Cards for transfers: live progress, then the result.
 
-use super::components::{ButtonKind, button, card, on_click, progress_bar};
+use super::components::{ButtonKind, Mirror as _, button, card, on_click, progress_bar};
 use crate::app::AppModel;
 use crate::format;
 use crate::i18n::{Lang, tr, trf};
@@ -56,6 +56,7 @@ pub fn running(
                 .flex()
                 .items_center()
                 .gap_3()
+                .mirror(lang.is_rtl())
                 .child(
                     div()
                         .flex_1()
@@ -86,13 +87,19 @@ pub fn running(
             format!("{}%", format::percent(overall)),
             theme,
         )))
-        .child(progress_bar(overall, theme.accent, 12., theme))
+        .child(
+            progress_bar(overall, theme.accent, 12., theme)
+                // Fills from the side reading starts on.
+                .flex()
+                .mirror(lang.is_rtl()),
+        )
         .child(
             div()
                 .flex()
                 .flex_wrap()
                 .justify_between()
                 .gap_2()
+                .mirror(lang.is_rtl())
                 .text_xs()
                 .text_color(theme.muted)
                 .child(trf(
@@ -210,6 +217,7 @@ fn file_progress(
                     div()
                         .h(px(FILE_ROW))
                         .w_full()
+                        .align_text(lang.is_rtl())
                         .flex()
                         .flex_col()
                         .justify_center()
@@ -218,6 +226,7 @@ fn file_progress(
                             div()
                                 .flex()
                                 .gap_3()
+                                .mirror(lang.is_rtl())
                                 .text_xs()
                                 .child(div().flex_1().min_w_0().truncate().child(display_name(
                                     file,
@@ -234,7 +243,11 @@ fn file_progress(
                                 )))
                                 .child(div().flex_none().child(status)),
                         )
-                        .child(progress_bar(fraction, color, 3., theme))
+                        .child(
+                            progress_bar(fraction, color, 3., theme)
+                                .flex()
+                                .mirror(lang.is_rtl()),
+                        )
                 })
                 .collect()
         },
@@ -328,6 +341,7 @@ pub fn finished(
                 .flex()
                 .items_center()
                 .gap_3()
+                .mirror(lang.is_rtl())
                 .child(div().flex_none().size(px(8.)).rounded_full().bg(color))
                 .child(div().flex_1().min_w_0().child(title))
                 .child(

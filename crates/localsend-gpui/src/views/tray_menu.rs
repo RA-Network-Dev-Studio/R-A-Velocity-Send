@@ -1,5 +1,6 @@
 //! The popup that opens from the tray icon, in Neon Midnight Glass.
 
+use super::components::Mirror as _;
 use crate::app::{AppModel, Tab};
 use crate::i18n::APP_NAME;
 use gpui::{
@@ -96,7 +97,7 @@ impl TrayMenu {
             }))
     }
 
-    fn header(port: Option<u16>, theme: Theme) -> Div {
+    fn header(port: Option<u16>, rtl: bool, theme: Theme) -> Div {
         let color = if port.is_some() {
             theme.success
         } else {
@@ -109,14 +110,14 @@ impl TrayMenu {
         div()
             .flex()
             .items_center()
-            .gap_3()
+            .gap_2()
             .px_1()
-            .child(logo(true, px(32.)))
+            .mirror(rtl)
+            .child(logo(true, px(30.)))
             .child(
                 div()
                     .flex()
                     .flex_col()
-                    .gap_1()
                     .child(
                         div()
                             .font_family(FONT_DISPLAY)
@@ -129,6 +130,7 @@ impl TrayMenu {
                             .flex()
                             .items_center()
                             .gap_2()
+                            .mirror(rtl)
                             .child(
                                 div()
                                     .size(px(7.))
@@ -145,7 +147,9 @@ impl TrayMenu {
 impl Render for TrayMenu {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = Theme::dark();
-        let snapshot = self.model.read(cx).snapshot();
+        let model = self.model.read(cx);
+        let rtl = model.lang().is_rtl();
+        let snapshot = model.snapshot();
         let port = match snapshot.map(|s| &s.server) {
             Some(ServerStatus::Running { port }) => Some(*port),
             _ => None,
@@ -155,15 +159,18 @@ impl Render for TrayMenu {
         let tabs = [
             ("tray-receive", "download", "Receive Cockpit", Tab::Receive),
             ("tray-send", "send", "Send Files", Tab::Send),
+            ("tray-tailscale", "globe", "Tailscale", Tab::Tailscale),
             ("tray-history", "history", "Transfer History", Tab::History),
             ("tray-settings", "settings", "Settings", Tab::Settings),
         ]
         .map(|(id, glyph, label, tab)| {
             Self::action(id, TrayCommand::Open(Some(tab)), theme, cx)
+                .debug_selector(move || id.to_string())
                 .gap_3()
                 .px_3()
-                .h(px(42.))
-                .child(icon(glyph, 17., theme.accent))
+                .h(px(34.))
+                .mirror(rtl)
+                .child(icon(glyph, 16., theme.accent))
                 .child(div().text_sm().child(label))
         });
 
@@ -173,15 +180,16 @@ impl Render for TrayMenu {
             .items_center()
             .gap_3()
             .px_3()
-            .h(px(48.))
-            .rounded(px(14.))
+            .h(px(40.))
+            .rounded(px(12.))
+            .mirror(rtl)
             .border_1()
             .border_color(theme.rim)
             .bg(theme.surface)
             .cursor_pointer()
-            .child(icon("zap", 17., theme.accent))
+            .child(icon("zap", 16., theme.accent))
             .child(div().flex_1().text_sm().child("Quick Save"))
-            .child(switch(quick_save, theme))
+            .child(switch(quick_save, theme).mirror(rtl))
             .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                 let run = this.run.clone();
                 cx.defer(move |cx| run(TrayCommand::ToggleQuickSave, cx));
@@ -205,11 +213,12 @@ impl Render for TrayMenu {
             };
             Self::action(id, command, theme, cx)
                 .flex_1()
+                .debug_selector(move || id.to_string())
                 .flex_col()
-                .gap_1()
+                .gap(px(2.))
                 .py_2()
                 .bg(theme.raised)
-                .child(icon(glyph, 16., color))
+                .child(icon(glyph, 15., color))
                 .child(div().text_xs().text_color(color).child(label))
         });
 
@@ -218,8 +227,9 @@ impl Render for TrayMenu {
             .relative()
             .flex()
             .flex_col()
-            .gap_3()
-            .p_3()
+            .gap(px(6.))
+            .p(px(10.))
+            .align_text(rtl)
             .rounded(px(RADIUS))
             .border_1()
             .border_color(theme.accent.opacity(0.3))
@@ -242,10 +252,10 @@ impl Render for TrayMenu {
                     .h(px(1.))
                     .bg(theme.accent.opacity(0.7)),
             )
-            .child(Self::header(port, theme))
-            .child(div().flex().flex_col().gap_1().children(tabs))
+            .child(Self::header(port, rtl, theme))
+            .child(div().flex().flex_col().gap(px(2.)).children(tabs))
             .child(toggle)
             .child(div().flex_1())
-            .child(div().flex().gap_2().children(footer))
+            .child(div().flex().gap(px(6.)).mirror(rtl).children(footer))
     }
 }

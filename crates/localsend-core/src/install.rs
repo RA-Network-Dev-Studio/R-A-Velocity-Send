@@ -40,6 +40,140 @@ pub const MARKER: &str = ".ra-velocity-send-install";
 const UNINSTALL_KEY: &str =
     r"HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\RAVelocitySend";
 
+/// The per-user Explorer menu: one for files, one for folders. No elevation.
+pub const MENU_KEYS: [&str; 2] = [
+    r"HKCU\Software\Classes\*\shell\RAVelocitySend",
+    r"HKCU\Software\Classes\Directory\shell\RAVelocitySend",
+];
+pub const MENU_PEERS: usize = 8;
+
+/// The cascading menu as it should be on disk.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ContextMenu {
+    pub exe: PathBuf,
+    pub title: String,
+    pub queue: String,
+    pub peers: Vec<MenuPeer>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MenuPeer {
+    pub fingerprint: String,
+    pub label: String,
+}
+
+/// A fingerprint comes from the network and ends up in a command line, so only
+/// characters that cannot end an argument or name a variable are accepted.
+pub fn safe_target(target: &str) -> bool {
+    (1..=128).contains(&target.len())
+        && !target.starts_with('-')
+        && target
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"-_.:".contains(&b))
+}
+
+/// Makes a text (with a peer's chosen name in it) safe to show in a menu:
+/// no control characters, no `@dll,-id` indirection, and a literal `&`.
+pub fn menu_label(text: &str) -> String {
+    let clean: String = text.chars().filter(|c| !c.is_control()).collect();
+    let clean: String = clean.trim_start_matches('@').chars().take(80).collect();
+    clean.replace('&', "&&")
+}
+
+/// The `reg add` arguments that build `menu` under `root`.
+fn menu_commands(root: &str, menu: &ContextMenu) -> Vec<Vec<String>> {
+    let exe = menu.exe.display();
+    let value = |key: &str, name: &str, data: String| -> Vec<String> {
+        [
+            "add",
+            key,
+            "/v",
+            name,
+            "/t",
+            "REG_SZ",
+            "/d",
+            data.as_str(),
+            "/f",
+        ]
+        .map(String::from)
+        .to_vec()
+    };
+    let default = |key: &str, data: String| -> Vec<String> {
+        ["add", key, "/ve", "/t", "REG_SZ", "/d", data.as_str(), "/f"]
+            .map(String::from)
+            .to_vec()
+    };
+    let mut commands = vec![
+        value(root, "MUIVerb", menu_label(&menu.title)),
+        value(root, "Icon", format!("{exe},0")),
+        value(root, "SubCommands", String::new()),
+    ];
+    let mut item = |name: String, label: &str, arguments: String| {
+        let key = format!(r"{root}\shell\{name}");
+        commands.push(value(&key, "MUIVerb", menu_label(label)));
+        let run = format!("\"{exe}\" {arguments} \"%1\"");
+        commands.push(default(&format!(r"{key}\command"), run));
+    };
+    item("00_queue".into(), &menu.queue, "--queue".into());
+    let peers = menu.peers.iter().filter(|p| safe_target(&p.fingerprint));
+    for (index, peer) in peers.take(MENU_PEERS).enumerate() {
+        item(
+            format!("{:02}_peer_{index}", index + 1),
+            &peer.label,
+            format!("--send-to \"{}\"", peer.fingerprint),
+        );
+    }
+    commands
+}
+
+/// Replaces the Explorer menu. Does nothing outside Windows.
+pub fn write_context_menu(menu: &ContextMenu) -> io::Result<()> {
+    if !cfg!(windows) {
+        return Ok(());
+    }
+    for root in MENU_KEYS {
+        // Drops peers that have left. Fails only if there is nothing yet.
+        let _ = command("reg")
+            .args(["delete", &format!(r"{root}\shell"), "/f"])
+            .output();
+        for arguments in menu_commands(root, menu) {
+            run(command("reg")
+                .args(arguments)
+                .stdout(std::process::Stdio::null()))?;
+        }
+    }
+    Ok(())
+}
+
+pub fn remove_context_menu() {
+    if cfg!(windows) {
+        for root in MENU_KEYS {
+            // Fails only when the key is already gone.
+            let _ = command("reg").args(["delete", root, "/f"]).output();
+        }
+    }
+}
+
+/// Setup's English menu without peers. The app localizes and fills it.
+fn register_context_menu(exe: PathBuf) {
+    use crate::storage::Persisted as _;
+    let enabled = crate::paths::AppPaths::system()
+        .and_then(|p| crate::settings::Settings::load(&p.data_dir).ok())
+        .is_none_or(|s| s.explorer_context_menu);
+    let menu = ContextMenu {
+        exe,
+        title: format!("Send with {APP_NAME}"),
+        queue: "Add to Transfer Queue".into(),
+        peers: Vec::new(),
+    };
+    // The app works without the menu, so this never fails an install.
+    if enabled {
+        if let Err(error) = write_context_menu(&menu) {
+            tracing::warn!("cannot add the Explorer menu: {error}");
+        }
+    }
+}
+
 pub fn default_dir() -> Option<PathBuf> {
     if cfg!(windows) {
         Some(dirs::data_local_dir()?.join("Programs").join(APP_NAME))
@@ -100,7 +234,8 @@ pub fn stop_running(dir: &Path) {
             let Ok(pid) = entry.file_name().to_string_lossy().parse::<u32>() else {
                 continue;
             };
-            if pid != me && std::fs::read_link(entry.path().join("exe")).is_ok_and(|p| targets.contains(&p))
+            if pid != me
+                && std::fs::read_link(entry.path().join("exe")).is_ok_and(|p| targets.contains(&p))
             {
                 let _ = command("kill").arg(pid.to_string()).status();
             }
@@ -243,10 +378,12 @@ pub fn register(dir: &Path, desktop: bool, menu: bool) -> io::Result<()> {
             "/f",
         ]))?;
     }
+    register_context_menu(exe);
     Ok(())
 }
 
 pub fn unregister(dir: &Path) -> io::Result<()> {
+    remove_context_menu();
     shortcuts(dir, false, false)?;
     if cfg!(windows) {
         // Fails only when the key is already gone.
@@ -369,6 +506,33 @@ pub fn free_space(dir: &Path) -> Option<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_menu_cannot_be_injected_into_by_a_peer() {
+        for bad in ["", "a\" \"C:\\x", "%TEMP%", "a b", "a&calc", "-x"] {
+            assert!(!safe_target(bad), "{bad}");
+        }
+        assert_eq!(menu_label("@shell32.dll,-1\n R&A"), "shell32.dll,-1 R&&A");
+        let peer = |f: &str| MenuPeer {
+            fingerprint: f.into(),
+            label: "Send to A".into(),
+        };
+        let mut peers = vec![peer("x\" evil")];
+        peers.extend((0..10).map(|i| peer(&format!("AB{i}"))));
+        let menu = ContextMenu {
+            exe: PathBuf::from(r"C:\R&A\app.exe"),
+            title: "Send".into(),
+            queue: "Queue".into(),
+            peers,
+        };
+        let commands = menu_commands(MENU_KEYS[0], &menu);
+        // 3 parent values, then 2 each for the queue and 8 peers.
+        assert_eq!(commands.len(), 3 + 2 * (1 + MENU_PEERS));
+        let text = commands.concat().join("\n");
+        assert!(text.contains(r#""C:\R&A\app.exe" --queue "%1""#));
+        assert!(text.contains(r#""C:\R&A\app.exe" --send-to "AB0" "%1""#));
+        assert!(text.contains(r"shell\01_peer_0") && !text.contains("evil"));
+    }
 
     #[test]
     fn only_a_setup_folder_counts_as_installed_and_other_files_survive() {

@@ -1,11 +1,12 @@
 //! The window: navigation beside (or, when narrow, above) the current screen.
 
-use super::components::{ButtonKind, button, on_click};
+use super::components::{ButtonKind, Mirror as _, button, on_click};
 use super::send::{self, Inputs};
 use super::settings::{self, SettingsInputs};
-use super::{dialogs, history, receive};
+use super::{dialogs, history, receive, tailscale};
 use crate::app::{AppModel, Connection, Tab, pin_request};
 use crate::i18n::{APP_NAME, Lang, tr};
+use crate::tailscale::TailscaleState;
 use crate::theme::Theme;
 use gpui::{
     AnyElement, App, Context, Entity, ExternalPaths, FocusHandle, FontWeight, Global, Window, div,
@@ -19,7 +20,7 @@ use std::rc::Rc;
 /// From this window width on, screens use two columns.
 const WIDE: f32 = 900.;
 /// Below this width the tabs show icons only.
-const NARROW: f32 = 640.;
+const NARROW: f32 = 760.;
 
 /// Asks the app whether the window may close. Set where there is a tray.
 pub struct CloseRequest(pub Rc<dyn Fn(&mut App) -> bool>);
@@ -100,15 +101,18 @@ impl Render for RootView {
             Tab::Send => "sendTab.title",
             Tab::History => "receiveHistoryPage.title",
             Tab::Settings => "settingsTab.title",
+            Tab::Tailscale => "app.tailscale.title",
         };
         let status = model.snapshot().map(|s| status_pill(s, lang, theme));
-        let root = window_root(theme).child(title_bar(
-            APP_NAME,
-            tr(lang, subtitle).into(),
-            status,
-            theme,
-            |_, window, cx| close_window(window, cx),
-        ));
+        let root = window_root(theme)
+            .align_text(lang.is_rtl())
+            .child(title_bar(
+                APP_NAME,
+                tr(lang, subtitle).into(),
+                status,
+                theme,
+                |_, window, cx| close_window(window, cx),
+            ));
 
         let snapshot = match &model.connection {
             Connection::Ready(snapshot) => snapshot,
@@ -145,6 +149,9 @@ impl Render for RootView {
             Tab::Settings => {
                 settings::screen(model, snapshot, &self.model, &self.settings, wide, theme)
             }
+            Tab::Tailscale => {
+                tailscale::screen(model, snapshot, &self.model, &self.inputs, wide, theme)
+            }
         };
         let notice = model.ui.notice.as_ref().map(|notice| {
             div()
@@ -153,6 +160,7 @@ impl Render for RootView {
                 .items_center()
                 .gap_3()
                 .p_3()
+                .mirror(lang.is_rtl())
                 .rounded_md()
                 .border_1()
                 .border_color(theme.danger)
@@ -211,7 +219,12 @@ impl Render for RootView {
                 let model = self.model.clone();
                 move |paths: &ExternalPaths, _, cx| {
                     model.update(cx, |m, cx| {
-                        m.show_tab(Tab::Send, cx);
+                        // A connected Tailscale screen has its own queue view.
+                        let stays = m.ui.tab == Tab::Tailscale
+                            && matches!(m.ui.tailscale.state, TailscaleState::Running { .. });
+                        if !stays {
+                            m.show_tab(Tab::Send, cx);
+                        }
                         m.add_paths(paths.paths().to_vec(), cx);
                     });
                 }
@@ -236,6 +249,7 @@ fn status_pill(snapshot: &Snapshot, lang: Lang, theme: Theme) -> AnyElement {
         ServerStatus::Failed(error) => (theme.danger, error.clone()),
     };
     capsule(theme)
+        .mirror(lang.is_rtl())
         .max_w(px(220.))
         .font_family(ra_velocity_ui::FONT_MONO)
         .child(div().flex_none().size(px(7.)).rounded_full().bg(color))
@@ -254,6 +268,12 @@ fn navigation(
     let tabs = [
         (Tab::Receive, "tab-receive", "download", "receiveTab.title"),
         (Tab::Send, "tab-send", "send", "sendTab.title"),
+        (
+            Tab::Tailscale,
+            "tab-tailscale",
+            "globe",
+            "app.tailscale.title",
+        ),
         (
             Tab::History,
             "tab-history",
@@ -282,6 +302,7 @@ fn navigation(
             .flex()
             .items_center()
             .gap_2()
+            .mirror(lang.is_rtl())
             .px_4()
             .py_2()
             .rounded(px(12.))
@@ -323,6 +344,7 @@ fn navigation(
                 .flex()
                 .items_center()
                 .gap_1()
+                .mirror(lang.is_rtl())
                 .p_1()
                 .rounded(px(18.))
                 .border_1()

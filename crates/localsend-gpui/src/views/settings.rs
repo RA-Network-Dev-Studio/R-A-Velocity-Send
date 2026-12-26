@@ -1,7 +1,7 @@
 //! The Settings screen. Choices apply at once; text fields apply with a button
 //! or Enter.
 
-use super::components::{ButtonKind, button, card, on_click};
+use super::components::{ButtonKind, Mirror as _, button, card, on_click};
 use super::send::Field;
 use super::text_input::{Submit, TextInput};
 use crate::app::{AppModel, Copied};
@@ -120,7 +120,10 @@ impl SettingsInputs {
             (&self.block, "app.blockList"),
         ];
         for (input, key) in hints {
-            input.update(cx, |input, cx| input.set_placeholder(tr(lang, key), cx));
+            input.update(cx, |input, cx| {
+                input.set_rtl(lang.is_rtl(), cx);
+                input.set_placeholder(tr(lang, key), cx);
+            });
         }
 
         let Some(new) = settings else {
@@ -246,8 +249,8 @@ fn warning(text: &'static str, theme: Theme) -> Div {
     div().text_xs().text_color(theme.danger).child(text)
 }
 
-fn row() -> Div {
-    div().flex().flex_wrap().items_center().gap_2()
+fn row(rtl: bool) -> Div {
+    div().flex().flex_wrap().items_center().gap_2().mirror(rtl)
 }
 
 /// One button of a set, highlighted when chosen.
@@ -274,6 +277,7 @@ fn toggle(
     id: &'static str,
     text: &'static str,
     checked: bool,
+    rtl: bool,
     model: &Entity<AppModel>,
     theme: Theme,
     change: impl Fn(&mut Settings) + 'static,
@@ -285,9 +289,10 @@ fn toggle(
         .items_center()
         .gap_3()
         .py_1()
+        .mirror(rtl)
         .cursor_pointer()
         .child(div().flex_1().min_w_0().text_sm().child(text))
-        .child(switch(checked, theme))
+        .child(switch(checked, theme).mirror(rtl))
         .on_click(on_click(model, move |m, cx| m.change_settings(&change, cx)))
 }
 
@@ -312,6 +317,7 @@ pub fn screen(
         .flex()
         .gap_4()
         .when(!wide, |this| this.flex_col())
+        .mirror(wide && state.lang().is_rtl())
         .child(
             column()
                 .child(general(state, snapshot, model, inputs, theme))
@@ -320,12 +326,12 @@ pub fn screen(
         .child(
             column()
                 .child(network(state, snapshot, model, inputs, theme))
-                .child(danger_zone(model, theme)),
+                .child(danger_zone(model, state.lang().is_rtl(), theme)),
         )
         .into_any_element()
 }
 
-fn danger_zone(model: &Entity<AppModel>, theme: Theme) -> Div {
+fn danger_zone(model: &Entity<AppModel>, rtl: bool, theme: Theme) -> Div {
     let model = model.clone();
     card(theme)
         .border_color(theme.danger.opacity(0.4))
@@ -335,6 +341,7 @@ fn danger_zone(model: &Entity<AppModel>, theme: Theme) -> Div {
                 .flex()
                 .items_center()
                 .gap_2()
+                .mirror(rtl)
                 .child(icon("shield-alert", 18., theme.danger))
                 .child(heading("Danger Zone").text_color(theme.danger)),
         )
@@ -345,6 +352,7 @@ fn danger_zone(model: &Entity<AppModel>, theme: Theme) -> Div {
         .child(
             button("uninstall", "", ButtonKind::Danger, theme)
                 .w_full()
+                .mirror(rtl)
                 .child(icon("trash-2", 14., gpui::white()))
                 .child("Uninstall R&A Velocity Send")
                 .on_click(move |_, _, cx| {
@@ -450,26 +458,39 @@ fn general(
                 .flex()
                 .items_center()
                 .gap_2()
+                .mirror(lang.is_rtl())
                 .child(Field(inputs.alias.clone(), "alias", theme))
                 .child(save),
         )
         .children(error_line(state, Section::General, theme))
         .child(label(tr(lang, "settingsTab.network.deviceType"), theme))
-        .child(row().children(kinds))
+        .child(row(lang.is_rtl()).children(kinds))
         .child(label(tr(lang, "settingsTab.general.brightness"), theme))
-        .child(row().children(themes))
+        .child(row(lang.is_rtl()).children(themes))
         .child(label(tr(lang, "settingsTab.general.language"), theme))
         .child(languages(state, settings, model, theme))
         .child(toggle(
             "minimize-to-tray",
             tr(lang, "settingsTab.general.minimizeToTray"),
             settings.minimize_to_tray,
+            lang.is_rtl(),
             model,
             theme,
             |s| s.minimize_to_tray = !s.minimize_to_tray,
         ))
         .when(state.ui.tray_available == Some(false), |this| {
             this.child(warning(tr(lang, "app.trayUnavailable"), theme))
+        })
+        .when(cfg!(windows), |this| {
+            this.child(toggle(
+                "explorer-context-menu",
+                tr(lang, "explorer.setting"),
+                settings.explorer_context_menu,
+                lang.is_rtl(),
+                model,
+                theme,
+                |s| s.explorer_context_menu = !s.explorer_context_menu,
+            ))
         })
 }
 
@@ -516,14 +537,16 @@ fn languages(state: &AppModel, settings: &Settings, model: &Entity<AppModel>, th
             .iter()
             .enumerate()
             .map(|(i, &(code, name))| entry(i + 1, Some(code), name));
-        row().child(entry(0, None, system)).children(others)
+        row(lang.is_rtl())
+            .child(entry(0, None, system))
+            .children(others)
     });
 
     div()
         .flex()
         .flex_col()
         .gap_2()
-        .child(row().child(picker))
+        .child(row(lang.is_rtl()).child(picker))
         .when(open, |this| {
             this.child(note(tr(lang, "app.languageList"), theme))
         })
@@ -627,9 +650,14 @@ fn receiving(
         .child(heading(tr(lang, "settingsTab.receive.title")))
         .child(label(tr(lang, "settingsTab.receive.destination"), theme))
         .child(div().min_w_0().text_sm().child(shown))
-        .child(row().child(choose).children(open).children(reset))
+        .child(
+            row(lang.is_rtl())
+                .child(choose)
+                .children(open)
+                .children(reset),
+        )
         .child(label(tr(lang, "general.quickSave"), theme))
-        .child(row().children(modes))
+        .child(row(lang.is_rtl()).children(modes))
         .child(label(tr(lang, "settingsTab.receive.requirePin"), theme))
         .child(note(
             tr(
@@ -647,6 +675,7 @@ fn receiving(
                 .flex()
                 .items_center()
                 .gap_2()
+                .mirror(lang.is_rtl())
                 .child(Field(inputs.pin.clone(), "pin-setting", theme))
                 .child(set_pin)
                 .children(remove_pin),
@@ -655,6 +684,7 @@ fn receiving(
             "https",
             tr(lang, "settingsTab.network.encryption"),
             settings.https,
+            lang.is_rtl(),
             model,
             theme,
             |s| s.https = !s.https,
@@ -678,7 +708,7 @@ fn network(
             .flex_col()
             .gap_1()
             .child(label(tr(lang, key), theme))
-            .child(row().child(Field(input.clone(), name, theme)))
+            .child(row(lang.is_rtl()).child(Field(input.clone(), name, theme)))
     };
     let apply = button(
         "apply-network",
@@ -721,7 +751,7 @@ fn network(
         .child(field("app.blockList", &inputs.block, "block"))
         .child(note(tr(lang, "app.patternsHint"), theme))
         .children(error_line(state, Section::Network, theme))
-        .child(row().child(apply))
+        .child(row(lang.is_rtl()).child(apply))
         .child(note(tr(lang, "app.restartNote"), theme))
         // The whole value, broken into lines: it has no spaces to wrap at.
         .child(label("SHA-256", theme))
@@ -730,7 +760,7 @@ fn network(
                 .text_xs()
                 .child(String::from_utf8_lossy(line).into_owned())
         }))
-        .child(row().child(copy))
+        .child(row(lang.is_rtl()).child(copy))
 }
 
 #[cfg(test)]

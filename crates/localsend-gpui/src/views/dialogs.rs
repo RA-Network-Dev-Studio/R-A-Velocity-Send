@@ -1,6 +1,6 @@
 //! Questions that block the window: accept a transfer, or enter a PIN.
 
-use super::components::{ButtonKind, button, card, checkbox, on_click};
+use super::components::{ButtonKind, Mirror as _, button, card, checkbox, on_click};
 use crate::app::{AppModel, pending_request, pin_request};
 use crate::format;
 use crate::i18n::{tr, trf};
@@ -139,6 +139,7 @@ fn approval(
                         .items_center()
                         .justify_between()
                         .gap_2()
+                        .mirror(lang.is_rtl())
                         .text_sm()
                         .child(trf(
                             lang,
@@ -158,7 +159,13 @@ fn approval(
                             ),
                         ),
                 )
-                .child(file_choice(&id, transfer.files.len(), model, theme))
+                .child(file_choice(
+                    &id,
+                    transfer.files.len(),
+                    model,
+                    lang.is_rtl(),
+                    theme,
+                ))
                 .into_any_element()
         }
     };
@@ -223,6 +230,7 @@ fn approval(
                 .flex()
                 .justify_end()
                 .gap_2()
+                .mirror(lang.is_rtl())
                 .child(
                     button(
                         "decline",
@@ -241,6 +249,7 @@ fn file_choice(
     session_id: &str,
     count: usize,
     model: &Entity<AppModel>,
+    rtl: bool,
     theme: Theme,
 ) -> AnyElement {
     let session = session_id.to_string();
@@ -267,6 +276,8 @@ fn file_choice(
                     .flex()
                     .items_center()
                     .gap_2()
+                    .mirror(rtl)
+                    .align_text(rtl)
                     .px_1()
                     .rounded(px(14.))
                     .text_sm()
@@ -308,6 +319,7 @@ fn pin(
         .h(px(40.))
         .flex()
         .items_center()
+        .mirror(lang.is_rtl())
         .px_3()
         .rounded(px(14.))
         .border_1()
@@ -356,6 +368,7 @@ fn pin(
                 .flex()
                 .justify_end()
                 .gap_2()
+                .mirror(lang.is_rtl())
                 .child(
                     button(
                         "pin-cancel",

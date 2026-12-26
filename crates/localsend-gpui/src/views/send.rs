@@ -1,6 +1,6 @@
 //! The Send screen: outgoing transfers, what is queued, and who can get it.
 
-use super::components::{ButtonKind, button, card, on_click};
+use super::components::{ButtonKind, Mirror as _, button, card, on_click};
 use super::text_input::{Submit, TextInput};
 use super::transfers;
 use crate::app::{AppModel, Probe};
@@ -43,14 +43,19 @@ impl Inputs {
             move |_, address, _: &Submit, cx| connect(&address, &model, cx)
         })
         .detach();
-        Self { composer, address }
+        let inputs = Self { composer, address };
+        // The window may open after the engine has started.
+        inputs.localize(lang, cx);
+        inputs
     }
 
     pub fn localize(&self, lang: Lang, cx: &mut App) {
         self.composer.update(cx, |input, cx| {
+            input.set_rtl(lang.is_rtl(), cx);
             input.set_placeholder(tr(lang, "app.composerHint"), cx)
         });
         self.address.update(cx, |input, cx| {
+            input.set_rtl(lang.is_rtl(), cx);
             input.set_placeholder(tr(lang, "app.addressHint"), cx)
         });
     }
@@ -88,7 +93,7 @@ pub fn screen(
     let running = outgoing(false).map(|t| transfers::running(t, model, lang, theme));
     let finished = outgoing(true).map(|t| transfers::finished(t, model, lang, theme));
     let devices = device_panel(state, snapshot, model, inputs, theme);
-    let staging = staging_panel(state, model, inputs, theme);
+    let staging = staging_panel(state, model, inputs, "app.dropTitle", theme);
 
     div()
         .w_full()
@@ -103,6 +108,7 @@ pub fn screen(
                 .flex()
                 .gap_4()
                 .when(!wide, |this| this.flex_col())
+                .mirror(wide && lang.is_rtl())
                 .child(
                     div()
                         .min_w_0()
@@ -119,7 +125,7 @@ pub fn screen(
         .into_any_element()
 }
 
-fn heading(title: &'static str) -> Div {
+pub(super) fn heading(title: &'static str) -> Div {
     div()
         .flex_1()
         .min_w_0()
@@ -128,10 +134,11 @@ fn heading(title: &'static str) -> Div {
         .child(title)
 }
 
-fn staging_panel(
+pub(super) fn staging_panel(
     state: &AppModel,
     model: &Entity<AppModel>,
     inputs: &Inputs,
+    drop_title: &'static str,
     theme: Theme,
 ) -> AnyElement {
     let lang = state.lang();
@@ -155,6 +162,7 @@ fn staging_panel(
     let tile = |id: &'static str, glyph: &'static str, label: &'static str| {
         div()
             .id(id)
+            .when(lang.is_rtl(), |this| this.items_end())
             .flex_1()
             .min_w(px(120.))
             .flex()
@@ -238,7 +246,7 @@ fn staging_panel(
                 .font_family(FONT_DISPLAY)
                 .font_weight(FontWeight::BOLD)
                 .text_center()
-                .child(tr(lang, "app.dropTitle")),
+                .child(tr(lang, drop_title)),
         )
         .child(
             div()
@@ -257,6 +265,7 @@ fn staging_panel(
                 .flex()
                 .items_center()
                 .gap_2()
+                .mirror(lang.is_rtl())
                 .child(heading(tr(lang, "app.toSend")))
                 .children(summary.map(|s| div().text_sm().text_color(theme.muted).child(s)))
                 .when(!queue.is_empty(), |this| {
@@ -277,6 +286,7 @@ fn staging_panel(
                 .flex()
                 .flex_wrap()
                 .gap_3()
+                .mirror(lang.is_rtl())
                 .child(picker(
                     "add-files",
                     "file-plus",
@@ -296,6 +306,7 @@ fn staging_panel(
                 .flex()
                 .items_end()
                 .gap_2()
+                .mirror(lang.is_rtl())
                 .child(Field(inputs.composer.clone(), "composer", theme))
                 .child(
                     button(
@@ -409,6 +420,8 @@ fn item_row(item: &Item, model: &Entity<AppModel>, lang: Lang, theme: Theme) -> 
         .flex()
         .items_center()
         .gap_2()
+        .mirror(lang.is_rtl())
+        .align_text(lang.is_rtl())
         .rounded(px(12.))
         .px_2()
         .hover(|style| style.bg(theme.raised))
@@ -467,6 +480,7 @@ fn device_panel(
             .flex()
             .items_center()
             .gap_2()
+            .mirror(lang.is_rtl())
             .text_xs()
             .text_color(theme.accent)
             .child(div().size(px(8.)).rounded_full().bg(theme.accent))
@@ -503,6 +517,7 @@ fn device_panel(
                 .flex_wrap()
                 .items_center()
                 .gap_2()
+                .mirror(lang.is_rtl())
                 .child(heading(tr(lang, "sendTab.nearbyDevices")))
                 .children(indicator)
                 .child(search(
@@ -537,6 +552,7 @@ fn device_panel(
                 .flex()
                 .items_center()
                 .gap_2()
+                .mirror(lang.is_rtl())
                 .child(Field(inputs.address.clone(), "address", theme))
                 .child(
                     button(
@@ -589,6 +605,7 @@ fn send_button(
         .debug_selector(|| "send-selected".to_string())
         .w_full()
         .py_3()
+        .mirror(lang.is_rtl())
         .child(icon("send", 15., theme.on_accent))
         .child(label);
     if chosen.is_empty() || busy {
@@ -642,6 +659,7 @@ fn device_card(
         .items_center()
         .gap_3()
         .p_3()
+        .mirror(lang.is_rtl())
         .rounded(px(16.))
         .border_1()
         .border_color(if selected { theme.accent } else { theme.border })
@@ -674,7 +692,13 @@ fn device_card(
                 .child(
                     div()
                         .absolute()
-                        .right(px(-1.))
+                        .map(|this| {
+                            if lang.is_rtl() {
+                                this.left(px(-1.))
+                            } else {
+                                this.right(px(-1.))
+                            }
+                        })
                         .bottom(px(-1.))
                         .size(px(9.))
                         .rounded_full()

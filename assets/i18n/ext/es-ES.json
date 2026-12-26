@@ -124,6 +124,42 @@
     "cannotCreateFolder": "No se puede crear la carpeta: {error}",
     "dropTitle": "Suelta archivos o carpetas para enviarlos por la red local",
     "textNote": "Nota de texto",
-    "sendSelected": "Enviar {n} elemento(s) a {m} dispositivo(s)"
+    "sendSelected": "Enviar {n} elemento(s) a {m} dispositivo(s)",
+    "tailscale": {
+      "title": "Tailscale",
+      "checking": "Comprobando Tailscale…",
+      "notFound": "No se ha encontrado Tailscale en este equipo",
+      "notFoundHint": "Tailscale conecta tus dispositivos mediante una red privada y cifrada.",
+      "install": "Instalar Tailscale automáticamente",
+      "installing": "Instalando…",
+      "installFailed": "La instalación ha fallado: {error}",
+      "toolMissing": "No se ha encontrado {tool}. Instala Tailscale desde su página de descarga.",
+      "manualInstall": "En este sistema la instalación requiere permisos de administrador. Ejecuta el comando siguiente en un terminal.",
+      "downloadPage": "Página de descarga",
+      "stopped": "Tailscale está instalado en tu equipo, pero ahora está cerrado o desconectado",
+      "stoppedHint": "Si no ocurre nada, abre el icono de Tailscale en la bandeja del sistema y conéctate o inicia sesión.",
+      "open": "Abrir Tailscale",
+      "opening": "Abriendo…",
+      "openFailed": "No se ha podido abrir Tailscale: {error}",
+      "refresh": "Actualizar estado",
+      "yourIp": "Tu IP de Tailscale",
+      "tailnet": "Tailnet",
+      "devices": "Dispositivos de Tailscale",
+      "noPeers": "Aún no hay otros dispositivos en tu tailnet.",
+      "online": "En línea",
+      "offline": "Sin conexión",
+      "send": "Enviar",
+      "connecting": "Conectando…",
+      "peerHint": "Abre R&A Velocity Send o una aplicación compatible en el otro dispositivo.",
+      "dropTitle": "Suelta archivos o carpetas para enviarlos por Tailscale"
+    }
+  },
+  "explorer": {
+    "setting": "Mostrar en el menú contextual del Explorador de Windows",
+    "title": "Enviar con R&A Velocity Send",
+    "queue": "Añadir a la cola de envío",
+    "sendTo": "Enviar a {alias} ({host})",
+    "peerNotFound": "No se encontró {peer}. Los archivos siguen en la cola.",
+    "missing": "El archivo que se iba a enviar ya no existe."
   }
 }

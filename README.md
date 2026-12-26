@@ -36,6 +36,30 @@ with the standard LocalSend apps on phones and computers.
 | **59 languages** | Including Hebrew and English. |
 | **Light & dark** | Follows the system, with a matching logo for each. |
 
+## 🆕 v2.1
+
+* **Compact elevated tray popup.** A small (268×355) glass popup that floats above the taskbar.
+* **Automatic RTL.** Hebrew and other right-to-left languages mirror the whole layout.
+* **Smart Tailscale cockpit.** See your tailnet, install or start Tailscale, and send to a peer in one click.
+* **Windows Explorer right-click send.** Right-click a file or folder → *Send with R&A Velocity Send* → queue it, or send it straight to an online device (up to 8).
+
+### Explorer menu
+
+* On **Windows 11** it is under **Show more options** (or Shift + right-click).
+* Per user (`HKCU`), so no administrator prompt. Setup adds it, the app keeps the device list current while it runs, and the uninstaller removes it. A portable copy adds it too.
+* Turn it off in **Settings → General → Show in Windows Explorer right-click menu**.
+* Windows offers it for up to 15 selected items.
+* Choosing a device sends only what you selected, not the rest of the queue.
+
+### Command line and single instance
+
+```
+ra-velocity-send-portable.exe --queue <PATH>...
+ra-velocity-send-portable.exe --send-to <FINGERPRINT|HOST[:PORT]> <PATH>...
+```
+
+Only one copy runs per user. A second launch hands its request to the first over `127.0.0.1`, authenticated by a random token in the data folder (`ipc.port`), and exits.
+
 ## 🧊 v3: Liquid Glass, three programs
 
 **Highlights**

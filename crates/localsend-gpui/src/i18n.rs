@@ -235,6 +235,12 @@ impl Lang {
         Self::exact("en").unwrap_or(Self(0))
     }
 
+    /// Whether the language is written from right to left.
+    pub fn is_rtl(self) -> bool {
+        let language = LOCALES[self.0].code.split('-').next().unwrap_or_default();
+        matches!(language, "he" | "ar" | "fa" | "ur")
+    }
+
     fn exact(code: &str) -> Option<Self> {
         LOCALES
             .iter()
@@ -491,6 +497,17 @@ mod tests {
     }
 
     #[test]
+    fn only_right_to_left_languages_are_rtl() {
+        let rtl: Vec<_> = LANGUAGES
+            .iter()
+            .filter(|(code, _)| Lang::from_tag(code).is_rtl())
+            .map(|(code, _)| *code)
+            .collect();
+        assert_eq!(rtl, ["ar", "fa", "he", "ur"]);
+        assert!(Lang::from_tag("iw_IL.UTF-8").is_rtl());
+    }
+
+    #[test]
     fn every_language_has_a_name() {
         for (locale, (code, name)) in LOCALES.iter().zip(LANGUAGES) {
             assert_eq!(locale.code, code);
@@ -512,6 +529,7 @@ mod tests {
             include_str!("desktop.rs"),
             include_str!("views/shell.rs"),
             include_str!("views/transfers.rs"),
+            include_str!("views/tailscale.rs"),
         ];
         let prefixes = [
             "app.",

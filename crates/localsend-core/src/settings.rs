@@ -133,6 +133,13 @@ pub struct Settings {
     pub save_window_placement: bool,
     pub window: Option<WindowPlacement>,
     pub advanced_settings: bool,
+    /// Windows: the "Send with…" entry in Explorer's right-click menu.
+    #[serde(default = "default_true")]
+    pub explorer_context_menu: bool,
+}
+
+fn default_true() -> bool {
+    true
 }
 
 impl Default for Settings {
@@ -168,6 +175,7 @@ impl Default for Settings {
             save_window_placement: true,
             window: None,
             advanced_settings: false,
+            explorer_context_menu: true,
         }
     }
 }
@@ -301,6 +309,7 @@ mod tests {
         assert_eq!(settings.alias, "A");
         assert_eq!(settings.port, DEFAULT_PORT);
         assert_eq!(settings.quick_save, QuickSave::Favorites);
+        assert!(settings.explorer_context_menu);
     }
 
     #[test]

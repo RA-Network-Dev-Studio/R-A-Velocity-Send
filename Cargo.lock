@@ -3855,12 +3855,14 @@ dependencies = [
  "localsend-core",
  "png",
  "ra-velocity-ui",
+ "serde",
  "serde_json",
  "tokio",
  "tracing",
  "tracing-subscriber",
  "tray-icon",
  "unicode-segmentation",
+ "uuid",
  "winresource",
 ]
 

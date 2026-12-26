@@ -7,7 +7,9 @@
 
 use crate::app::{AppModel, pending_request, pin_request};
 use crate::backend::Backend;
+use crate::context_menu::ContextMenuSync;
 use crate::i18n::tr;
+use crate::ipc::{Instance, IpcAction};
 use crate::tray::{Menu, Tray, TrayAction};
 use crate::views::{self, RootView, TrayCommand, TrayCommands, TrayMenu};
 use gpui::{
@@ -22,8 +24,14 @@ use tokio::sync::mpsc;
 
 /// How often a hidden app checks that its tray icon still exists.
 const TRAY_CHECK: Duration = Duration::from_secs(5);
-const POPUP_WIDTH: f32 = 310.;
-const POPUP_HEIGHT: f32 = 440.;
+const POPUP_WIDTH: f32 = 268.;
+const POPUP_HEIGHT: f32 = 355.;
+/// Gap between the popup and the left or right edge of the work area.
+const POPUP_SIDE_MARGIN: f32 = 16.;
+/// Gap under the popup, so that it floats above the taskbar.
+const POPUP_BOTTOM_MARGIN: f32 = 72.;
+/// Gap over the popup when the tray is at the top of the screen.
+const POPUP_TOP_MARGIN: f32 = 8.;
 /// A click on the icon first takes focus from the popup, which closes it. This
 /// stops the same click from opening it again.
 const REOPEN_GUARD: Duration = Duration::from_millis(400);
@@ -51,17 +59,21 @@ fn popup_origin(
     area: Bounds<Pixels>,
     popup: Size<Pixels>,
 ) -> Point<Pixels> {
-    const MARGIN: f32 = 8.;
     let (left, top) = (f32::from(area.origin.x), f32::from(area.origin.y));
-    let right = left + f32::from(area.size.width) - f32::from(popup.width) - MARGIN;
-    let bottom = top + f32::from(area.size.height) - f32::from(popup.height) - MARGIN;
-    let x = click.map_or(right, |at| {
-        f32::from(at.x) / scale - f32::from(popup.width) / 2.
-    });
+    let (width, height) = (f32::from(popup.width), f32::from(popup.height));
+    let right = left + f32::from(area.size.width) - width - POPUP_SIDE_MARGIN;
+    // On a very short screen the clearance shrinks before the top is cut off.
+    let bottom = (top + f32::from(area.size.height) - height - POPUP_BOTTOM_MARGIN)
+        .max(top + POPUP_TOP_MARGIN);
+    let x = click.map_or(right, |at| f32::from(at.x) / scale - width / 2.);
     let at_top =
         click.is_some_and(|at| f32::from(at.y) / scale < top + f32::from(area.size.height) / 2.);
-    let y = if at_top { top + MARGIN } else { bottom };
-    point(px(x.min(right).max(left + MARGIN)), px(y))
+    let y = if at_top {
+        top + POPUP_TOP_MARGIN
+    } else {
+        bottom
+    };
+    point(px(x.min(right).max(left + POPUP_SIDE_MARGIN)), px(y))
 }
 
 struct Desktop {
@@ -80,6 +92,7 @@ struct Desktop {
     popup_dismissed: Cell<Option<Instant>>,
     /// Start a new copy once this one has shut down.
     restart: Cell<bool>,
+    explorer: RefCell<ContextMenuSync>,
 }
 
 impl Desktop {
@@ -201,6 +214,18 @@ impl Desktop {
             self.show(cx);
         }
         self.sync_menu(cx);
+        let model = self.model.read(cx);
+        if let Some(snapshot) = model.snapshot() {
+            self.explorer.borrow_mut().update(snapshot, model.lang());
+        }
+    }
+
+    /// An action from the command line: act on it and come to the front.
+    fn external(self: &Rc<Self>, action: IpcAction, cx: &mut App) {
+        self.close_popup(cx);
+        self.model.update(cx, |m, cx| m.handle_ipc(action, cx));
+        self.show(cx);
+        self.sync_menu(cx);
     }
 
     /// Returns whether there was a popup to close.
@@ -319,7 +344,11 @@ impl Desktop {
     }
 }
 
-pub fn run(backend: Backend) {
+pub fn run(
+    backend: Backend,
+    mut instance: Option<Instance>,
+    mut external: mpsc::UnboundedReceiver<IpcAction>,
+) {
     gpui_platform::application()
         .with_assets(ra_velocity_ui::Assets)
         .with_quit_mode(QuitMode::Explicit)
@@ -339,6 +368,7 @@ pub fn run(backend: Backend) {
                 popup_opening: Cell::new(false),
                 popup_dismissed: Cell::new(None),
                 restart: Cell::new(false),
+                explorer: RefCell::new(ContextMenuSync::new()),
             });
             ra_velocity_ui::load_fonts(cx);
             cx.set_global(views::CloseRequest(Rc::new({
@@ -349,6 +379,14 @@ pub fn run(backend: Backend) {
             cx.observe(&model, {
                 let desktop = desktop.clone();
                 move |_, cx| desktop.model_changed(cx)
+            })
+            .detach();
+
+            let owner = desktop.clone();
+            cx.spawn(async move |cx| {
+                while let Some(action) = external.recv().await {
+                    cx.update(|cx| owner.external(action, cx));
+                }
             })
             .detach();
 
@@ -396,6 +434,10 @@ pub fn run(backend: Backend) {
             let quitting = desktop.clone();
             cx.on_app_quit(move |_| {
                 let _keep_alive = &backend;
+                // Takes the peers out of Explorer's menu.
+                quitting.explorer.borrow_mut().shutdown();
+                // Before a restart, or the new copy would hand over to this one.
+                drop(instance.take());
                 // The engine has stopped by now, so its port is free.
                 if quitting.restart.replace(false)
                     && let Err(error) = std::env::current_exe()
@@ -416,14 +458,14 @@ mod tests {
     #[test]
     fn the_popup_stays_on_screen_and_beside_the_taskbar() {
         let area = Bounds::new(point(px(0.), px(0.)), size(px(1000.), px(800.)));
-        let popup = size(px(310.), px(440.));
+        let popup = size(px(POPUP_WIDTH), px(POPUP_HEIGHT));
         let at = |x: f32, y: f32| Some(point(px(x), px(y)));
-        let corner = point(px(682.), px(352.));
+        let corner = point(px(716.), px(373.));
         assert_eq!(popup_origin(None, 1., area, popup), corner);
         assert_eq!(popup_origin(at(1485., 1180.), 1.5, area, popup), corner);
         assert_eq!(
             popup_origin(at(0., 10.), 1., area, popup),
-            point(px(8.), px(8.))
+            point(px(16.), px(8.))
         );
     }
 }

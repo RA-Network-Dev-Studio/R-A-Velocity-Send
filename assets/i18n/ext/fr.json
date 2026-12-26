@@ -124,6 +124,42 @@
     "cannotCreateFolder": "Impossible de créer le dossier : {error}",
     "dropTitle": "Déposez des fichiers ou dossiers à envoyer sur le réseau local",
     "textNote": "Note texte",
-    "sendSelected": "Envoyer {n} élément(s) à {m} appareil(s)"
+    "sendSelected": "Envoyer {n} élément(s) à {m} appareil(s)",
+    "tailscale": {
+      "title": "Tailscale",
+      "checking": "Vérification de Tailscale…",
+      "notFound": "Tailscale est introuvable sur cet ordinateur",
+      "notFoundHint": "Tailscale relie vos appareils par un réseau privé et chiffré.",
+      "install": "Installer Tailscale automatiquement",
+      "installing": "Installation…",
+      "installFailed": "L’installation a échoué : {error}",
+      "toolMissing": "{tool} est introuvable. Installez Tailscale depuis sa page de téléchargement.",
+      "manualInstall": "Sur ce système, l’installation demande les droits d’administrateur. Exécutez la commande ci-dessous dans un terminal.",
+      "downloadPage": "Page de téléchargement",
+      "stopped": "Tailscale est installé sur votre ordinateur, mais il est fermé ou déconnecté",
+      "stoppedHint": "Si rien ne se passe, ouvrez l’icône Tailscale dans la zone de notification et connectez-vous.",
+      "open": "Ouvrir Tailscale",
+      "opening": "Ouverture…",
+      "openFailed": "Impossible d’ouvrir Tailscale : {error}",
+      "refresh": "Actualiser l’état",
+      "yourIp": "Votre IP Tailscale",
+      "tailnet": "Tailnet",
+      "devices": "Appareils Tailscale",
+      "noPeers": "Aucun autre appareil dans votre tailnet pour l’instant.",
+      "online": "En ligne",
+      "offline": "Hors ligne",
+      "send": "Envoyer",
+      "connecting": "Connexion…",
+      "peerHint": "Ouvrez R&A Velocity Send ou une application compatible sur l’autre appareil.",
+      "dropTitle": "Déposez des fichiers ou des dossiers à envoyer via Tailscale"
+    }
+  },
+  "explorer": {
+    "setting": "Afficher dans le menu contextuel de l’Explorateur Windows",
+    "title": "Envoyer avec R&A Velocity Send",
+    "queue": "Ajouter à la file d’envoi",
+    "sendTo": "Envoyer à {alias} ({host})",
+    "peerNotFound": "{peer} est introuvable. Les fichiers restent dans la file.",
+    "missing": "Le fichier à envoyer n’existe plus."
   }
 }

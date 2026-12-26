@@ -124,6 +124,42 @@
     "cannotCreateFolder": "Cannot create the folder: {error}",
     "dropTitle": "Drop files or folders to send over your LAN",
     "textNote": "Text note",
-    "sendSelected": "Send {n} item(s) to {m} device(s)"
+    "sendSelected": "Send {n} item(s) to {m} device(s)",
+    "tailscale": {
+      "title": "Tailscale",
+      "checking": "Checking Tailscale…",
+      "notFound": "Tailscale was not found on this computer",
+      "notFoundHint": "Tailscale links your devices over a private, encrypted network.",
+      "install": "Install Tailscale Automatically",
+      "installing": "Installing…",
+      "installFailed": "The installation failed: {error}",
+      "toolMissing": "{tool} was not found. Install Tailscale from its download page.",
+      "manualInstall": "Installing on this system needs administrator rights. Run the command below in a terminal.",
+      "downloadPage": "Download Page",
+      "stopped": "Tailscale is installed on your computer, but is currently closed or disconnected",
+      "stoppedHint": "If nothing happens, open the Tailscale icon in the system tray and connect or log in.",
+      "open": "Open Tailscale",
+      "opening": "Opening…",
+      "openFailed": "Could not open Tailscale: {error}",
+      "refresh": "Refresh Status",
+      "yourIp": "Your Tailscale IP",
+      "tailnet": "Tailnet",
+      "devices": "Tailscale devices",
+      "noPeers": "No other devices on your tailnet yet.",
+      "online": "Online",
+      "offline": "Offline",
+      "send": "Send",
+      "connecting": "Connecting…",
+      "peerHint": "Open R&A Velocity Send or a compatible app on the other device.",
+      "dropTitle": "Drop files or folders to send over Tailscale"
+    }
+  },
+  "explorer": {
+    "setting": "Show in Windows Explorer right-click menu",
+    "title": "Send with R&A Velocity Send",
+    "queue": "Add to Transfer Queue",
+    "sendTo": "Send to {alias} ({host})",
+    "peerNotFound": "Could not find {peer}. The files are still in the queue.",
+    "missing": "The file to send no longer exists."
   }
 }
