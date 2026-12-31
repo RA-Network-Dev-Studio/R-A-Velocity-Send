@@ -145,6 +145,10 @@ pub struct Ui {
     /// An invalid value in a settings field, as a translation key.
     pub settings_error: Option<(SettingsSection, &'static str)>,
     pub languages_open: bool,
+    pub category: usize,
+    pub pending_https: Option<bool>,
+    pub language_cursor: usize,
+    pub language_scroll: ScrollHandle,
     pub tailscale: TailscaleUi,
     /// Unknown until the tray has started or failed.
     pub tray_available: Option<bool>,
@@ -468,6 +472,8 @@ impl AppModel {
 
     pub fn toggle_languages(&mut self, cx: &mut Context<Self>) {
         self.ui.languages_open = !self.ui.languages_open;
+        self.ui.language_cursor = 0;
+        self.ui.language_scroll.set_offset(Default::default());
         cx.notify();
     }
 
@@ -555,6 +561,8 @@ impl AppModel {
 
     pub fn show_tab(&mut self, tab: Tab, cx: &mut Context<Self>) {
         self.ui.tab = tab;
+        self.ui.languages_open = false;
+        self.ui.scroll.set_offset(Default::default());
         self.ui.settings_error = None;
         self.ui.confirm_clear = false;
         if tab == Tab::Tailscale {

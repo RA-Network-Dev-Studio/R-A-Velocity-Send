@@ -114,6 +114,7 @@ fn settings_choices_reach_the_engine(cx: &mut TestAppContext) {
     wait(cx, "the device type", |_| {
         snapshot(&engine).settings.device_type == DeviceKind::Server
     });
+    click(cx, "category-1");
     click(cx, "theme-dark");
     wait(cx, "the theme", |_| {
         snapshot(&engine).settings.theme == ThemeMode::Dark

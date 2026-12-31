@@ -26,6 +26,7 @@ pub fn screen(
     snapshot: &Snapshot,
     model: &Entity<AppModel>,
     wide: bool,
+    reduced: bool,
     theme: Theme,
 ) -> AnyElement {
     let lang = state.lang();
@@ -67,12 +68,15 @@ pub fn screen(
         .gap_4()
         .when(!wide, |this| this.flex_col())
         .mirror(wide && lang.is_rtl())
-        .child(beacon(state, snapshot, model, theme).when(wide, |this| this.flex_1().min_w_0()))
+        .child(
+            beacon(state, snapshot, model, reduced, theme)
+                .when(wide, |this| this.flex_1().min_w_0()),
+        )
         .child(side.when(wide, |this| this.w(px(420.)).flex_none()))
         .into_any_element()
 }
 
-fn radar(running: bool, theme: Theme) -> Div {
+fn radar(running: bool, reduced: bool, theme: Theme) -> Div {
     let ring = |index: usize| {
         let mut color = if index == 2 {
             theme.accent2
@@ -87,9 +91,9 @@ fn radar(running: bool, theme: Theme) -> Div {
             .border_color(color)
             .with_animation(
                 ("radar", index),
-                Animation::new(Duration::from_millis(4400)).repeat(),
+                Animation::new(Duration::from_millis(if reduced { 1 } else { 1600 })),
                 move |this, t| {
-                    let t = (t + index as f32 / 3.) % 1.;
+                    let t = (if reduced { 1. } else { t }) * 0.12 + index as f32 / 3.;
                     let side = 160. + (RADAR - 160.) * (1. - (1. - t).powi(3));
                     this.size(px(side))
                         .top(px((RADAR - side) / 2.))
@@ -122,7 +126,13 @@ fn radar(running: bool, theme: Theme) -> Div {
         )
 }
 
-fn beacon(state: &AppModel, snapshot: &Snapshot, model: &Entity<AppModel>, theme: Theme) -> Div {
+fn beacon(
+    state: &AppModel,
+    snapshot: &Snapshot,
+    model: &Entity<AppModel>,
+    reduced: bool,
+    theme: Theme,
+) -> Div {
     let lang = state.lang();
     let settings = &snapshot.settings;
     let running = matches!(snapshot.server, ServerStatus::Running { .. });
@@ -217,7 +227,7 @@ fn beacon(state: &AppModel, snapshot: &Snapshot, model: &Entity<AppModel>, theme
         .items_center()
         .py_6()
         .gap_2()
-        .child(radar(running, theme))
+        .child(radar(running, reduced, theme))
         .child(
             div()
                 .flex()
