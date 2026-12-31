@@ -16,7 +16,13 @@ jobs:
       matrix:
         job: [quality, package]
     steps:
-      - uses: actions/checkout@v4
+      - name: Fetch the exact SHA-256 merge commit
+        run: |
+          git init --object-format=sha256
+          git remote add origin "$env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY.git"
+          git fetch --depth=1 origin $env:GITHUB_REF
+          if ($LASTEXITCODE -or (git rev-parse FETCH_HEAD) -ne $env:GITHUB_SHA) { throw 'Unexpected commit' }
+          git checkout --detach FETCH_HEAD
       - name: Load pinned Rust
         run: rustup show active-toolchain
       - uses: Swatinem/rust-cache@v2
