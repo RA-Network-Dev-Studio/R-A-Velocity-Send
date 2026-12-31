@@ -246,11 +246,13 @@ impl Render for RootView {
 
         let column = div()
             .w_full()
-            .max_w(px(if model.ui.tab == Tab::History {
-                760.
-            } else {
-                1100.
-            }))
+            .max_w(px(
+                if matches!(model.ui.tab, Tab::History | Tab::Settings) {
+                    760.
+                } else {
+                    1100.
+                },
+            ))
             .flex()
             .flex_col()
             .gap_3()
@@ -485,7 +487,6 @@ fn navigation(
             .w(px(tab_width))
             .h(px(38.))
             .justify_center()
-            .gap_2()
             .role(gpui::Role::Tab)
             .aria_label(tr(lang, label))
             .aria_selected(selected)
@@ -548,6 +549,7 @@ fn navigation(
                 .gap_1()
                 .mirror(lang.is_rtl())
                 .p_1()
+                .px_2()
                 .rounded(px(18.))
                 .border_1()
                 .border_color(theme.rim)

@@ -11,7 +11,12 @@ use std::sync::{Arc, LazyLock};
 use std::time::Duration;
 
 pub const FONT_DISPLAY: &str = "Plus Jakarta Sans";
-pub const FONT_BODY: &str = "DM Sans";
+// DirectWrite exposes the optical size in the bundled family name.
+pub const FONT_BODY: &str = if cfg!(windows) {
+    "DM Sans 14pt"
+} else {
+    "DM Sans"
+};
 pub const FONT_MONO: &str = "JetBrains Mono";
 
 macro_rules! fonts {

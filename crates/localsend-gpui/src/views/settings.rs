@@ -361,7 +361,12 @@ pub fn screen(
                 .child(label(tr(lang, "settingsTab.general.brightness"), theme))
                 .child(row(lang.is_rtl()).children(themes))
                 .child(label(tr(lang, "settingsTab.general.language"), theme))
-                .child(languages(state, settings, model, inputs, cx, theme))
+                .child(
+                    div()
+                        .flex()
+                        .mirror(lang.is_rtl())
+                        .child(languages(state, settings, model, inputs, cx, theme)),
+                )
                 .child(label(tr(lang, "app.motion"), theme))
                 .child(
                     row(lang.is_rtl()).children(
@@ -431,11 +436,7 @@ pub fn screen(
             .child(danger_zone(model, lang.is_rtl(), theme)),
         _ => general(state, snapshot, model, inputs, theme),
     };
-    div()
-        .w_full()
-        .max_w(gpui::px(760.))
-        .child(content)
-        .into_any_element()
+    div().w_full().child(content).into_any_element()
 }
 
 const CATEGORIES: [&str; 6] = [
@@ -831,12 +832,27 @@ fn languages(
     let focus = inputs.picker.clone();
     let search = inputs.search.clone();
     let picker = button("languages", current, ButtonKind::Secondary, theme)
+        .max_w(gpui::px(420.))
+        .w_full()
         .debug_selector(|| "languages".to_string())
         .track_focus(&focus)
         .tab_stop(true)
         .role(gpui::Role::ComboBox)
         .aria_expanded(open)
         .aria_label(current)
+        .on_key_down({
+            let model = model.clone();
+            let search = search.clone();
+            move |event, window, cx| {
+                if !open && matches!(event.keystroke.key.as_str(), "enter" | "down" | "space") {
+                    search.update(cx, |i, cx| i.clear(cx));
+                    model.update(cx, |m, cx| m.toggle_languages(cx));
+                    window.focus(&search.focus_handle(cx), cx);
+                    cx.stop_propagation();
+                    window.prevent_default();
+                }
+            }
+        })
         .child(if open { "▴" } else { "▾" })
         .on_click({
             let model = model.clone();
@@ -852,7 +868,13 @@ fn languages(
                 }
             }
         });
-    let base = div().flex().flex_col().gap_2().child(picker);
+    let base = div()
+        .max_w(gpui::px(420.))
+        .w_full()
+        .flex()
+        .flex_col()
+        .gap_2()
+        .child(picker);
     if !open {
         return base;
     }
@@ -927,33 +949,49 @@ fn languages(
             .gap_1()
             .child(row(lang.is_rtl()).child(Field(search, "language-search", theme)))
             .child(list)
-            .capture_key_down({
-                let model = model.clone();
-                move |event, window, cx| {
-                    match event.keystroke.key.as_str() {
-                        "escape" => choose(None, window, cx),
-                        "enter" => {
-                            if active.is_some() {
-                                choose(active, window, cx)
-                            }
-                        }
-                        key @ ("up" | "down") if count > 0 => model.update(cx, |m, cx| {
-                            let next = if key == "up" {
-                                (cursor + count - 1) % count
-                            } else {
-                                (cursor + 1) % count
-                            };
-                            m.ui.language_cursor = next;
-                            m.ui.language_scroll.scroll_to_item(next);
-                            cx.notify();
-                        }),
-                        _ => return,
+            .capture_action({
+                let choose = choose.clone();
+                move |_: &super::text_input::Enter, window, cx| {
+                    if active.is_some() {
+                        choose(active, window, cx)
                     }
+                    cx.stop_propagation();
+                }
+            })
+            .capture_action({
+                let model = model.clone();
+                move |_: &super::text_input::Up, _, cx| move_cursor(&model, cursor, count, true, cx)
+            })
+            .capture_action({
+                let model = model.clone();
+                move |_: &super::text_input::Down, _, cx| {
+                    move_cursor(&model, cursor, count, false, cx)
+                }
+            })
+            .capture_key_down(move |event, window, cx| {
+                if event.keystroke.key == "escape" {
+                    choose(None, window, cx);
                     cx.stop_propagation();
                     window.prevent_default();
                 }
             }),
     )
+}
+
+fn move_cursor(model: &Entity<AppModel>, cursor: usize, count: usize, up: bool, cx: &mut App) {
+    if count > 0 {
+        model.update(cx, |m, cx| {
+            let next = if up {
+                (cursor + count - 1) % count
+            } else {
+                (cursor + 1) % count
+            };
+            m.ui.language_cursor = next;
+            m.ui.language_scroll.scroll_to_item(next);
+            cx.notify();
+        });
+    }
+    cx.stop_propagation();
 }
 
 fn receiving(

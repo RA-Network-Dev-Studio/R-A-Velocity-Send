@@ -185,6 +185,7 @@ fn beacon(
         };
         div()
             .id(id)
+            .debug_selector(move || id.to_string())
             .flex()
             .items_center()
             .gap_2()
