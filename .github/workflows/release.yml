@@ -1,0 +1,37 @@
+name: Prepare tagged Windows packages
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  build:
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: windows-2025
+    steps:
+      - name: Verify the annotated tag against main
+        run: |
+          git init --object-format=sha256
+          git remote add origin "$env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY.git"
+          git fetch origin "$($env:GITHUB_REF):$($env:GITHUB_REF)" main
+          if ($LASTEXITCODE -or (git cat-file -t $env:GITHUB_REF) -ne 'tag') { throw 'Expected an annotated tag' }
+          git checkout --detach $env:GITHUB_REF
+          if ($LASTEXITCODE -or (git rev-parse HEAD) -ne $env:GITHUB_SHA) { throw 'Unexpected tag commit' }
+          git merge-base --is-ancestor HEAD origin/main
+          if ($LASTEXITCODE) { throw 'Commit is outside main' }
+          $version = (Get-Content Cargo.toml | Select-String '^version = "([^"]+)"').Matches.Groups[1].Value
+          if ("v$version" -ne $env:GITHUB_REF_NAME) { throw 'Workspace version differs from tag' }
+          rustup show active-toolchain
+      - run: cargo build --locked --release --bin ra-velocity-send-portable
+      - run: cargo build --locked --release --bin ra-velocity-send-uninstall
+      - run: cargo build --locked --release --bin ra-velocity-send-setup
+      - run: ./tools/verify-package.ps1
+      - name: Prepare canonical manifests for offline signing
+        run: |
+          foreach ($file in Get-ChildItem target/release/ra-velocity-send-*.exe) {
+            $hash = (Get-FileHash $file).Hash.ToLowerInvariant()
+            $lines = @('R&A Velocity Send', $env:GITHUB_REF_NAME, 'windows-x86_64', $file.Name, $file.Length, $hash, '')
+            [IO.File]::WriteAllText("$($file.FullName).manifest", ($lines -join [char]10))
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-x86_64-unsigned
+          path: target/release/ra-velocity-send-*.exe*
