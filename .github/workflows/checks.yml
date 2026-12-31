@@ -1,0 +1,39 @@
+name: Desktop checks
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: checks-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  windows:
+    runs-on: windows-2025
+    strategy:
+      fail-fast: false
+      matrix:
+        job: [quality, package]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Load pinned Rust
+        run: rustup show active-toolchain
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ runner.os }}-x86_64-pc-windows-msvc-${{ matrix.job }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
+      - if: matrix.job == 'quality'
+        run: cargo fmt --all -- --check
+      - if: matrix.job == 'quality'
+        run: cargo clippy --locked --workspace --all-targets -- -D warnings
+      - if: matrix.job == 'quality'
+        run: cargo test --locked --workspace
+      - if: matrix.job == 'package'
+        run: cargo build --locked --release --bin ra-velocity-send-portable
+      - if: matrix.job == 'package'
+        run: cargo build --locked --release --bin ra-velocity-send-uninstall
+      - if: matrix.job == 'package'
+        run: cargo build --locked --release --bin ra-velocity-send-setup
+      - if: matrix.job == 'package'
+        run: ./tools/verify-package.ps1
+
