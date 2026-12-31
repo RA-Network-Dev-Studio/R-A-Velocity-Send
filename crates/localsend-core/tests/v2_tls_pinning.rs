@@ -138,6 +138,7 @@ async fn start_tls_server_with_web(identity: &Identity, web: WebConfig) -> TestS
         Some(ServerConfigV2 {
             pin: None,
             verify_checksums: true,
+            preserve_timestamps: false,
             event_tx,
         }),
         web,

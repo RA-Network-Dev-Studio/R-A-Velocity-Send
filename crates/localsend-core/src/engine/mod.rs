@@ -360,7 +360,8 @@ impl Engine {
             || old.https != new.https;
         let server = identity
             || old.receive_pin != new.receive_pin
-            || old.verify_checksums != new.verify_checksums;
+            || old.verify_checksums != new.verify_checksums
+            || old.preserve_timestamps != new.preserve_timestamps;
         let discovery = identity
             || old.multicast_group != new.multicast_group
             || old.multicast_group_v6 != new.multicast_group_v6

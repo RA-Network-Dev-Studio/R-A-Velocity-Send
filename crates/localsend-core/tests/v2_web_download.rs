@@ -142,6 +142,7 @@ async fn start_test_server(
         Some(ServerConfigV2 {
             pin: None,
             verify_checksums: true,
+            preserve_timestamps: false,
             event_tx: v2_event_tx,
         }),
         web_config,
@@ -312,6 +313,7 @@ async fn test_upload_page() {
         Some(ServerConfigV2 {
             pin: None,
             verify_checksums: true,
+            preserve_timestamps: false,
             event_tx: v2_event_tx,
         }),
         WebConfig {
@@ -367,6 +369,7 @@ async fn test_custom_web_pages() {
         Some(ServerConfigV2 {
             pin: None,
             verify_checksums: true,
+            preserve_timestamps: false,
             event_tx: v2_event_tx,
         }),
         WebConfig {

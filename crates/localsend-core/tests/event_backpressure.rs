@@ -64,6 +64,7 @@ async fn start_server_with_stalled_events(
         Some(ServerConfigV2 {
             pin: None,
             verify_checksums: true,
+            preserve_timestamps: false,
             event_tx,
         }),
         WebConfig::default(),

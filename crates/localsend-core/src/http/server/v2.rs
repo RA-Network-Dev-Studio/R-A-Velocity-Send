@@ -445,11 +445,11 @@ pub(crate) async fn upload(
         false => None,
     };
     let timestamps = match &file_dto.metadata {
-        Some(metadata) => FileTimestamps {
+        Some(metadata) if v2.preserve_timestamps => FileTimestamps {
             modified: metadata.modified_time(),
             accessed: metadata.accessed_time(),
         },
-        None => FileTimestamps::default(),
+        _ => FileTimestamps::default(),
     };
     let (target_tx, target_rx) = oneshot::channel::<FileUploadTarget>();
 

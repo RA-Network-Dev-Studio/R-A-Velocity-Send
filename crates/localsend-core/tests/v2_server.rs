@@ -52,6 +52,17 @@ async fn start_test_server_with_verification(
     save_dir: Option<PathBuf>,
     verify_checksums: bool,
 ) -> TestServer {
+    start_test_server_with_options(pin, accept, save_dir, verify_checksums, false).await
+}
+
+/// Like [start_test_server], with every configurable server option.
+async fn start_test_server_with_options(
+    pin: Option<String>,
+    accept: bool,
+    save_dir: Option<PathBuf>,
+    verify_checksums: bool,
+    preserve_timestamps: bool,
+) -> TestServer {
     let _ = tracing_subscriber::fmt().with_test_writer().try_init();
     let received: Arc<Mutex<HashMap<String, Vec<u8>>>> = Arc::new(Mutex::new(HashMap::new()));
     let session_ends: Arc<Mutex<Vec<(String, SessionEndReasonV2)>>> =
@@ -143,6 +154,7 @@ async fn start_test_server_with_verification(
         Some(ServerConfigV2 {
             pin,
             verify_checksums,
+            preserve_timestamps,
             event_tx,
         }),
         WebConfig::default(),
@@ -381,13 +393,37 @@ async fn test_full_upload_flow() {
     assert_status(result, 403);
 }
 
-/// The sender-provided metadata timestamps are applied to the written file.
+/// By default a received file keeps its arrival time.
+#[tokio::test]
+async fn test_upload_keeps_receive_time_by_default() {
+    // A margin for file systems with coarse timestamps.
+    let before = std::time::SystemTime::now() - Duration::from_secs(5);
+    let modified = upload_with_old_timestamp(false).await;
+    assert!(modified >= before, "{modified:?} is older than {before:?}");
+}
+
+/// When asked to, the sender-provided timestamp is applied to the written file.
 #[tokio::test]
 async fn test_upload_applies_file_timestamps() {
+    assert_eq!(
+        upload_with_old_timestamp(true).await,
+        std::time::SystemTime::UNIX_EPOCH + Duration::from_millis(1_597_486_830_500),
+    );
+}
+
+/// Uploads a file dated 2020 and returns the written file's modification time.
+async fn upload_with_old_timestamp(preserve_timestamps: bool) -> std::time::SystemTime {
     let save_dir = std::env::temp_dir().join(format!("localsend-test-{}", uuid::Uuid::new_v4()));
     tokio::fs::create_dir_all(&save_dir).await.unwrap();
 
-    let server = start_test_server(None, true, Some(save_dir.clone())).await;
+    let server = start_test_server_with_options(
+        None,
+        true,
+        Some(save_dir.clone()),
+        true,
+        preserve_timestamps,
+    )
+    .await;
     let client = LsHttpClientV2::try_new_without_cert().unwrap();
 
     let bytes = b"hello".to_vec();
@@ -428,12 +464,8 @@ async fn test_upload_applies_file_timestamps() {
         .unwrap()
         .modified()
         .unwrap();
-    assert_eq!(
-        modified,
-        std::time::SystemTime::UNIX_EPOCH + Duration::from_millis(1_597_486_830_500),
-    );
-
     tokio::fs::remove_dir_all(&save_dir).await.unwrap();
+    modified
 }
 
 #[tokio::test]
@@ -1045,6 +1077,7 @@ async fn test_prepare_upload_aborted_by_sender_disconnect() {
         Some(ServerConfigV2 {
             pin: None,
             verify_checksums: true,
+            preserve_timestamps: false,
             event_tx,
         }),
         WebConfig::default(),
@@ -1147,6 +1180,7 @@ async fn test_prepare_upload_cancelled_by_session_less_cancel() {
         Some(ServerConfigV2 {
             pin: None,
             verify_checksums: true,
+            preserve_timestamps: false,
             event_tx,
         }),
         WebConfig::default(),
@@ -1282,6 +1316,7 @@ async fn test_prepare_upload_aborted_by_sender_disconnect_tls() {
         Some(ServerConfigV2 {
             pin: None,
             verify_checksums: true,
+            preserve_timestamps: false,
             event_tx,
         }),
         WebConfig::default(),
@@ -1403,6 +1438,7 @@ async fn test_prepare_upload_normalizes_file_names_to_nfc() {
         Some(ServerConfigV2 {
             pin: None,
             verify_checksums: true,
+            preserve_timestamps: false,
             event_tx,
         }),
         WebConfig::default(),

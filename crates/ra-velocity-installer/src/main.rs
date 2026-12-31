@@ -17,6 +17,7 @@ use std::time::Duration;
 
 const APP: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/app.bin"));
 const UNINSTALLER: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/uninstaller.bin"));
+const ICON: &[u8] = include_bytes!("../../../assets/img/ra-velocity-send.ico");
 const LICENSE: &str = include_str!("../../../LICENSE");
 const TERMS: &str = "R&A Velocity Send transfers files directly between devices on your network. \
     Accept transfers only from people you trust. The software is provided \"as is\", without \
@@ -37,7 +38,7 @@ fn install_step(index: usize, dir: &Path, desktop: bool, menu: bool) -> io::Resu
             }
             Ok(())
         }
-        1 => install::extract(dir, APP, UNINSTALLER),
+        1 => install::extract(dir, APP, UNINSTALLER, ICON),
         2 => install::register(dir, desktop, menu),
         _ => Ok(()),
     }
@@ -241,7 +242,7 @@ impl Wizard {
         let space = match self.free {
             Some(free) => format!(
                 "Required: {:.0} MB · Available: {:.1} GB",
-                mib((APP.len() + UNINSTALLER.len()) as u64),
+                mib((APP.len() + UNINSTALLER.len() + ICON.len()) as u64),
                 mib(free) / 1024.
             ),
             None => "Available space unknown".to_string(),

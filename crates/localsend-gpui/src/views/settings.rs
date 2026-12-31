@@ -740,6 +740,15 @@ fn receiving(
             theme,
             |s| s.https = !s.https,
         ))
+        .child(toggle(
+            "keep-timestamps",
+            tr(lang, "app.keepTimestamps"),
+            settings.preserve_timestamps,
+            lang.is_rtl(),
+            model,
+            theme,
+            |s| s.preserve_timestamps = !s.preserve_timestamps,
+        ))
         .when(!settings.https, |this| {
             this.child(warning(tr(lang, "app.httpsWarning"), theme))
         })

@@ -74,6 +74,7 @@ async fn start_register_server(
         Some(ServerConfigV2 {
             pin: None,
             verify_checksums: true,
+            preserve_timestamps: false,
             event_tx,
         }),
         WebConfig::default(),

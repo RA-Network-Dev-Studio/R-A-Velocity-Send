@@ -71,6 +71,7 @@ impl Engine {
         let config = ServerConfigV2 {
             pin: settings.receive_pin.clone().filter(|pin| !pin.is_empty()),
             verify_checksums: settings.verify_checksums,
+            preserve_timestamps: settings.preserve_timestamps,
             event_tx,
         };
         let started = start_with_port(

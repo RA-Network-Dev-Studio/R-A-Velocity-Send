@@ -46,6 +46,9 @@ pub struct ServerConfigV2 {
     /// and a mismatch is not detected.
     pub verify_checksums: bool,
 
+    /// Whether received files take the timestamps that the sender provides.
+    pub preserve_timestamps: bool,
+
     /// Channel on which the server emits events that must be handled by the application.
     pub event_tx: mpsc::Sender<ServerEventV2>,
 }
@@ -57,6 +60,9 @@ pub(crate) struct V2State {
 
     /// Whether sender-provided SHA-256 checksums are verified after receiving.
     pub(crate) verify_checksums: bool,
+
+    /// Whether received files take the timestamps that the sender provides.
+    pub(crate) preserve_timestamps: bool,
 
     /// Channel on which server events are emitted to the application.
     pub(crate) event_tx: mpsc::Sender<ServerEventV2>,
@@ -103,6 +109,7 @@ impl AppState {
             Arc::new(V2State {
                 pin: config.pin,
                 verify_checksums: config.verify_checksums,
+                preserve_timestamps: config.preserve_timestamps,
                 event_tx: config.event_tx,
                 session: Mutex::new(None),
                 pin_attempts: Mutex::new(LruCache::new(NonZeroUsize::new(200).unwrap())),

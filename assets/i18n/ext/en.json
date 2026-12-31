@@ -1,5 +1,6 @@
 {
   "app": {
+    "keepTimestamps": "Keep original file timestamps",
     "update": {
       "heading": "Updates",
       "current": "Current version: v{version}",

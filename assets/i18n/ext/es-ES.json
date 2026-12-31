@@ -1,5 +1,6 @@
 {
   "app": {
+    "keepTimestamps": "Conservar las fechas originales de los archivos",
     "update": {
       "heading": "Actualizaciones",
       "current": "Versión actual: v{version}",

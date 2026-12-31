@@ -136,6 +136,10 @@ pub struct Settings {
     /// Windows: the "Send with…" entry in Explorer's right-click menu.
     #[serde(default = "default_true")]
     pub explorer_context_menu: bool,
+    /// Received files take the sender's modification and access times.
+    /// Off by default, so that they carry their arrival time.
+    #[serde(default)]
+    pub preserve_timestamps: bool,
 }
 
 fn default_true() -> bool {
@@ -176,6 +180,7 @@ impl Default for Settings {
             window: None,
             advanced_settings: false,
             explorer_context_menu: true,
+            preserve_timestamps: false,
         }
     }
 }

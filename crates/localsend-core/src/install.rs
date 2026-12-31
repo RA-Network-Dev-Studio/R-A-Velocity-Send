@@ -18,6 +18,8 @@ pub const UNINSTALLER_NAME: &str = if cfg!(windows) {
 } else {
     "ra-velocity-send-uninstall"
 };
+/// The icon Setup writes beside the programs, for shortcuts and "Installed apps".
+pub const ICON_NAME: &str = "ra-velocity-send.ico";
 /// The names used up to v3, so that those installs can be upgraded and removed.
 const OLD_EXE_NAME: &str = if cfg!(windows) {
     "ra-velocity-send.exe"
@@ -257,8 +259,8 @@ fn write_program(dir: &Path, name: &str, payload: &[u8]) -> io::Result<()> {
     std::fs::rename(&part, dir.join(name))
 }
 
-/// Writes the app, the uninstaller and the marker that allows removing them.
-pub fn extract(dir: &Path, app: &[u8], uninstaller: &[u8]) -> io::Result<()> {
+/// Writes the app, the uninstaller, the icon and the marker that allows removing them.
+pub fn extract(dir: &Path, app: &[u8], uninstaller: &[u8], icon: &[u8]) -> io::Result<()> {
     if app.is_empty() || uninstaller.is_empty() {
         return Err(Error::other(
             "this Setup was built without its programs. Use run.bat option 2, which builds \
@@ -270,6 +272,7 @@ pub fn extract(dir: &Path, app: &[u8], uninstaller: &[u8]) -> io::Result<()> {
     let upgrade = dir.join(MARKER).is_file();
     // First, so that a half-written install can still be removed.
     std::fs::write(dir.join(MARKER), env!("CARGO_PKG_VERSION"))?;
+    std::fs::write(dir.join(ICON_NAME), icon)?;
     write_program(dir, UNINSTALLER_NAME, uninstaller)?;
     write_program(dir, EXE_NAME, app)?;
     if upgrade {
@@ -288,15 +291,21 @@ fn windows_shortcut(folder: &str, exe: Option<&Path>) -> io::Result<()> {
     const SCRIPT: &str = "$ErrorActionPreference='Stop';\
         $p=Join-Path ([Environment]::GetFolderPath($env:RAV_FOLDER)) 'R&A Velocity Send.lnk';\
         if($env:RAV_EXE){$s=(New-Object -ComObject WScript.Shell).CreateShortcut($p);\
-        $s.TargetPath=$env:RAV_EXE;$s.WorkingDirectory=Split-Path $env:RAV_EXE;$s.Save()}\
+        $s.TargetPath=$env:RAV_EXE;$s.WorkingDirectory=$env:RAV_DIR;\
+        $s.IconLocation=$env:RAV_ICON+',0';$s.Save()}\
         elseif(Test-Path -LiteralPath $p){Remove-Item -LiteralPath $p}";
     let mut shell = command("powershell");
     shell
         .args(["-NoProfile", "-NonInteractive", "-Command", SCRIPT])
         .env("RAV_FOLDER", folder)
-        .env_remove("RAV_EXE");
+        .env_remove("RAV_EXE")
+        .env_remove("RAV_DIR")
+        .env_remove("RAV_ICON");
     if let Some(exe) = exe {
         shell.env("RAV_EXE", exe);
+        if let Some(dir) = exe.parent() {
+            shell.env("RAV_DIR", dir).env("RAV_ICON", dir.join(ICON_NAME));
+        }
     }
     run(&mut shell)
 }
@@ -341,6 +350,22 @@ fn shortcuts(dir: &Path, desktop: bool, menu: bool) -> io::Result<()> {
     Ok(())
 }
 
+/// Tells Explorer that icons changed, so it drops its cached ones.
+#[cfg(windows)]
+fn refresh_shell_icons() {
+    #[link(name = "shell32")]
+    unsafe extern "system" {
+        fn SHChangeNotify(
+            event: i32,
+            flags: u32,
+            item1: *const std::ffi::c_void,
+            item2: *const std::ffi::c_void,
+        );
+    }
+    // SAFETY: SHCNE_ASSOCCHANGED with SHCNF_IDLIST takes two null items.
+    unsafe { SHChangeNotify(0x0800_0000, 0, std::ptr::null(), std::ptr::null()) };
+}
+
 /// Shortcuts, plus the per-user "Installed apps" entry on Windows.
 pub fn register(dir: &Path, desktop: bool, menu: bool) -> io::Result<()> {
     shortcuts(dir, desktop, menu)?;
@@ -349,12 +374,16 @@ pub fn register(dir: &Path, desktop: bool, menu: bool) -> io::Result<()> {
     }
     let exe = dir.join(EXE_NAME);
     let uninstaller = dir.join(UNINSTALLER_NAME);
-    let size_kb = (std::fs::metadata(&exe)?.len() + std::fs::metadata(&uninstaller)?.len()) / 1024;
+    let icon = dir.join(ICON_NAME);
+    let size_kb = (std::fs::metadata(&exe)?.len()
+        + std::fs::metadata(&uninstaller)?.len()
+        + std::fs::metadata(&icon)?.len())
+        / 1024;
     let text = [
         ("DisplayName", APP_NAME.to_string()),
         ("DisplayVersion", env!("CARGO_PKG_VERSION").to_string()),
         ("Publisher", "R&A".to_string()),
-        ("DisplayIcon", exe.display().to_string()),
+        ("DisplayIcon", format!("{},0", icon.display())),
         ("InstallLocation", dir.display().to_string()),
         ("UninstallString", format!("\"{}\"", uninstaller.display())),
     ]
@@ -379,6 +408,8 @@ pub fn register(dir: &Path, desktop: bool, menu: bool) -> io::Result<()> {
         ]))?;
     }
     register_context_menu(exe);
+    #[cfg(windows)]
+    refresh_shell_icons();
     Ok(())
 }
 
@@ -420,6 +451,7 @@ pub fn remove_files(dir: &Path) -> io::Result<()> {
         dir.join(format!("{UNINSTALLER_NAME}.part")),
         dir.join(OLD_EXE_NAME),
         dir.join(OLD_UNINSTALLER_NAME),
+        dir.join(ICON_NAME),
         dir.join(MARKER),
     ];
     #[cfg(windows)]
@@ -428,12 +460,13 @@ pub fn remove_files(dir: &Path) -> io::Result<()> {
         command("cmd")
             .raw_arg(
                 "/D /S /C \"ping 127.0.0.1 -n 4 >nul & del /f /q \"%RAV_APP%\" \"%RAV_UN%\" \
-                 \"%RAV_OLD_APP%\" \"%RAV_OLD_UN%\" \"%RAV_MARK%\" & rmdir \"%RAV_DIR%\"\"",
+                 \"%RAV_OLD_APP%\" \"%RAV_OLD_UN%\" \"%RAV_ICO%\" \"%RAV_MARK%\" & rmdir \"%RAV_DIR%\"\"",
             )
             .env("RAV_APP", &files[0])
             .env("RAV_UN", &files[1])
             .env("RAV_OLD_APP", dir.join(OLD_EXE_NAME))
             .env("RAV_OLD_UN", dir.join(OLD_UNINSTALLER_NAME))
+            .env("RAV_ICO", dir.join(ICON_NAME))
             .env("RAV_MARK", dir.join(MARKER))
             .env("RAV_DIR", dir)
             // A working directory inside the folder would keep it alive.
@@ -538,15 +571,16 @@ mod tests {
     fn only_a_setup_folder_counts_as_installed_and_other_files_survive() {
         let dir = std::env::temp_dir().join(format!("rav-install-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        assert!(extract(&dir, b"app", &[]).is_err());
+        assert!(extract(&dir, b"app", &[], b"icon").is_err());
         assert!(remove_files(&dir).is_err());
-        extract(&dir, b"app", b"uninstall").unwrap();
+        extract(&dir, b"app", b"uninstall", b"icon").unwrap();
         assert!(is_installed(&dir));
         std::fs::write(dir.join("mine.txt"), "keep").unwrap();
         remove_files(&dir).unwrap();
         assert!(dir.join("mine.txt").exists());
         assert!(!dir.join(EXE_NAME).exists());
         assert!(!dir.join(UNINSTALLER_NAME).exists());
+        assert!(!dir.join(ICON_NAME).exists());
         std::fs::remove_dir_all(dir).unwrap();
     }
 
@@ -557,7 +591,7 @@ mod tests {
         std::fs::write(dir.join(MARKER), "3").unwrap();
         std::fs::write(dir.join(OLD_EXE_NAME), "old").unwrap();
         assert!(is_installed(&dir));
-        extract(&dir, b"app", b"uninstall").unwrap();
+        extract(&dir, b"app", b"uninstall", b"icon").unwrap();
         assert!(!dir.join(OLD_EXE_NAME).exists());
         std::fs::write(dir.join(OLD_UNINSTALLER_NAME), "old").unwrap();
         remove_files(&dir).unwrap();
