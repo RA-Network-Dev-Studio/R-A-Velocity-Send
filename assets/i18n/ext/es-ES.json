@@ -1,5 +1,18 @@
 {
   "app": {
+    "update": {
+      "heading": "Actualizaciones",
+      "current": "Versión actual: v{version}",
+      "title": "Actualización disponible: v{version}",
+      "available": "Nueva versión disponible: v{version}",
+      "checking": "Comprobando…",
+      "upToDate": "Está actualizado",
+      "failed": "No se pudo buscar actualizaciones: {error}",
+      "check": "Buscar actualizaciones",
+      "download": "Descargar",
+      "downloadUpdate": "Descargar actualización",
+      "later": "Más tarde"
+    },
     "starting": "Iniciando R&A Velocity Send…",
     "startFailed": "No se pudo iniciar R&A Velocity Send",
     "engineStopped": "El motor de transferencias se ha detenido.",

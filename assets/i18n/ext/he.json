@@ -1,5 +1,18 @@
 {
   "app": {
+    "update": {
+      "heading": "עדכונים",
+      "current": "גרסה נוכחית: v{version}",
+      "title": "עדכון זמין: v{version}",
+      "available": "גרסה חדשה זמינה: v{version}",
+      "checking": "בודק…",
+      "upToDate": "התוכנה מעודכנת",
+      "failed": "לא ניתן לבדוק אם יש עדכונים: {error}",
+      "check": "בדיקת עדכונים",
+      "download": "הורדה",
+      "downloadUpdate": "הורדת העדכון",
+      "later": "אחר כך"
+    },
     "starting": "R&A Velocity Send בהפעלה…",
     "startFailed": "לא ניתן להפעיל את R&A Velocity Send",
     "engineStopped": "מנוע ההעברות נעצר.",

@@ -6,6 +6,7 @@ use crate::i18n::{Lang, tr, trf};
 use crate::ipc::IpcAction;
 use crate::staging::{self, Queue};
 use crate::tailscale::{self, Job, PEER_PORT, PeerSend, Progress, TailscaleState, TailscaleUi};
+use crate::updater::{self, UpdateStatus};
 use crate::views::SettingsSection;
 use gpui::{ClipboardItem, Context, PathPromptOptions, ScrollHandle, point, px};
 use localsend_core::engine::ServerStatus;
@@ -31,6 +32,9 @@ const QUIT_GIVE_UP: Duration = Duration::from_secs(3);
 const SEND_BATCH: Duration = Duration::from_millis(1000);
 /// How long discovery may take to find the target of `--send-to`.
 const FIND_GIVE_UP: Duration = Duration::from_secs(30);
+/// Leaves startup alone before asking GitHub for a newer release.
+#[cfg(not(test))]
+const UPDATE_CHECK_DELAY: Duration = Duration::from_secs(4);
 
 pub enum Connection {
     Starting,
@@ -145,6 +149,11 @@ pub struct Ui {
     /// Unknown until the tray has started or failed.
     pub tray_available: Option<bool>,
     pub pending: Vec<PendingSend>,
+    pub update: UpdateStatus,
+    /// The version whose banner was closed with "Later".
+    pub update_dismissed: Option<String>,
+    /// The running check was asked for, so its failure is shown.
+    update_manual: bool,
 }
 
 impl Ui {
@@ -336,6 +345,14 @@ impl AppModel {
         })
         .detach();
 
+        // Tests must not reach the network.
+        #[cfg(not(test))]
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(UPDATE_CHECK_DELAY).await;
+            let _ = this.update(cx, |model, cx| model.start_update_check(cx));
+        })
+        .detach();
+
         Self {
             connection: Connection::Starting,
             ui: Ui::default(),
@@ -388,6 +405,50 @@ impl AppModel {
         let settings = Box::new(snapshot.settings.clone());
         self.send(Command::UpdateSettings(settings), cx);
         cx.notify();
+    }
+
+    /// A check the user asked for, which reports failures.
+    pub fn check_for_updates(&mut self, cx: &mut Context<Self>) {
+        // Also turns a silent check that is still running into a loud one.
+        self.ui.update_manual = true;
+        self.start_update_check(cx);
+    }
+
+    fn start_update_check(&mut self, cx: &mut Context<Self>) {
+        if self.ui.update == UpdateStatus::Checking {
+            return;
+        }
+        let previous = std::mem::replace(&mut self.ui.update, UpdateStatus::Checking);
+        cx.notify();
+        let result = updater::check();
+        cx.spawn(async move |this, cx| {
+            let result = result
+                .await
+                .unwrap_or_else(|error| Err(error.to_string()));
+            let _ = this.update(cx, |model, cx| {
+                let manual = std::mem::take(&mut model.ui.update_manual);
+                model.ui.update = match result {
+                    Ok(status) => status,
+                    Err(error) => {
+                        tracing::warn!("update check failed: {error}");
+                        if manual {
+                            UpdateStatus::Failed(error)
+                        } else {
+                            previous
+                        }
+                    }
+                };
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    pub fn dismiss_update(&mut self, cx: &mut Context<Self>) {
+        if let UpdateStatus::Available(release) = &self.ui.update {
+            self.ui.update_dismissed = Some(release.version.clone());
+            cx.notify();
+        }
     }
 
     pub fn set_quick_save(&mut self, mode: QuickSave, cx: &mut Context<Self>) {

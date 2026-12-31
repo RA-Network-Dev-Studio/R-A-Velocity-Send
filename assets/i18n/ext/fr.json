@@ -1,5 +1,18 @@
 {
   "app": {
+    "update": {
+      "heading": "Mises à jour",
+      "current": "Version actuelle : v{version}",
+      "title": "Mise à jour disponible : v{version}",
+      "available": "Nouvelle version disponible : v{version}",
+      "checking": "Vérification…",
+      "upToDate": "À jour",
+      "failed": "Impossible de rechercher les mises à jour : {error}",
+      "check": "Rechercher des mises à jour",
+      "download": "Télécharger",
+      "downloadUpdate": "Télécharger la mise à jour",
+      "later": "Plus tard"
+    },
     "starting": "Démarrage de R&A Velocity Send…",
     "startFailed": "Impossible de démarrer R&A Velocity Send",
     "engineStopped": "Le moteur de transfert s’est arrêté.",

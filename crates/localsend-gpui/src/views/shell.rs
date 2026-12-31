@@ -5,9 +5,10 @@ use super::send::{self, Inputs};
 use super::settings::{self, SettingsInputs};
 use super::{dialogs, history, receive, tailscale};
 use crate::app::{AppModel, Connection, Tab, pin_request};
-use crate::i18n::{APP_NAME, Lang, tr};
+use crate::i18n::{APP_NAME, Lang, tr, trf};
 use crate::tailscale::TailscaleState;
 use crate::theme::Theme;
+use crate::updater::{ReleaseInfo, UpdateStatus};
 use gpui::{
     AnyElement, App, Context, Entity, ExternalPaths, FocusHandle, FontWeight, Global, Window, div,
     prelude::*, px,
@@ -175,6 +176,14 @@ impl Render for RootView {
                     .on_click(on_click(&self.model, |m, cx| m.dismiss_notice(cx))),
                 )
         });
+        let update = match &model.ui.update {
+            UpdateStatus::Available(release)
+                if model.ui.update_dismissed.as_ref() != Some(&release.version) =>
+            {
+                Some(update_banner(release, &self.model, lang, theme))
+            }
+            _ => None,
+        };
         let dialog = dialogs::current(model, snapshot, &self.model, &self.pin_focus, theme);
 
         let column = div()
@@ -187,6 +196,7 @@ impl Render for RootView {
             .flex()
             .flex_col()
             .gap_3()
+            .children(update)
             .children(notice);
         let content = div().id("screen").flex_1().min_w_0().min_h_0();
         // The history list scrolls itself, so it needs a bounded height. The
@@ -233,6 +243,65 @@ impl Render for RootView {
             .child(content)
             .children(dialog)
     }
+}
+
+/// The glowing strip that offers a newer release.
+fn update_banner(
+    release: &ReleaseInfo,
+    model: &Entity<AppModel>,
+    lang: Lang,
+    theme: Theme,
+) -> AnyElement {
+    let url = release.download_url().to_string();
+    let title = trf(lang, "app.update.title", &[("version", &release.version)]);
+    let mut tint = theme.accent;
+    tint.a = 0.12;
+    div()
+        .debug_selector(|| "update-banner".to_string())
+        .w_full()
+        .flex_none()
+        .flex()
+        .flex_wrap()
+        .items_center()
+        .gap_3()
+        .p_3()
+        .mirror(lang.is_rtl())
+        .rounded(px(18.))
+        .border_1()
+        .border_color(theme.accent.opacity(0.7))
+        .bg(tint)
+        .shadow(vec![
+            ra_velocity_ui::specular(theme),
+            ra_velocity_ui::shadow(0., 24., -4., theme.accent.opacity(0.45)),
+        ])
+        .child(icon("download", 18., theme.accent))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .font_family(FONT_DISPLAY)
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(title),
+        )
+        .child(
+            button(
+                "update-download",
+                tr(lang, "app.update.downloadUpdate"),
+                ButtonKind::Primary,
+                theme,
+            )
+            .on_click(move |_, _, cx| cx.open_url(&url)),
+        )
+        .child(
+            button(
+                "update-later",
+                tr(lang, "app.update.later"),
+                ButtonKind::Secondary,
+                theme,
+            )
+            .on_click(on_click(model, |m, cx| m.dismiss_update(cx))),
+        )
+        .into_any_element()
 }
 
 fn status_pill(snapshot: &Snapshot, lang: Lang, theme: Theme) -> AnyElement {

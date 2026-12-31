@@ -13,6 +13,7 @@ mod staging;
 mod tailscale;
 mod theme;
 mod tray;
+mod updater;
 mod views;
 
 use tracing_subscriber::EnvFilter;

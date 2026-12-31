@@ -1,5 +1,18 @@
 {
   "app": {
+    "update": {
+      "heading": "Updates",
+      "current": "Current version: v{version}",
+      "title": "Update Available: v{version}",
+      "available": "New version available: v{version}",
+      "checking": "Checking…",
+      "upToDate": "Up to date",
+      "failed": "Could not check for updates: {error}",
+      "check": "Check for Updates",
+      "download": "Download",
+      "downloadUpdate": "Download Update",
+      "later": "Later"
+    },
     "starting": "Starting R&A Velocity Send…",
     "startFailed": "R&A Velocity Send could not start",
     "engineStopped": "The transfer engine has stopped.",

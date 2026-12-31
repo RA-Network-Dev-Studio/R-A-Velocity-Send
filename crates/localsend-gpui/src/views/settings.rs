@@ -5,8 +5,9 @@ use super::components::{ButtonKind, Mirror as _, button, card, on_click};
 use super::send::Field;
 use super::text_input::{Submit, TextInput};
 use crate::app::{AppModel, Copied};
-use crate::i18n::{LANGUAGES, Lang, tr};
+use crate::i18n::{LANGUAGES, Lang, tr, trf};
 use crate::theme::Theme;
+use crate::updater::{CURRENT_VERSION, UpdateStatus};
 use gpui::{
     AnyElement, App, AppContext as _, Context, Div, Entity, FontWeight, SharedString, div,
     prelude::*,
@@ -321,6 +322,7 @@ pub fn screen(
         .child(
             column()
                 .child(general(state, snapshot, model, inputs, theme))
+                .child(updates(state, model, theme))
                 .child(receiving(state, snapshot, model, inputs, theme)),
         )
         .child(
@@ -329,6 +331,55 @@ pub fn screen(
                 .child(danger_zone(model, state.lang().is_rtl(), theme)),
         )
         .into_any_element()
+}
+
+fn updates(state: &AppModel, model: &Entity<AppModel>, theme: Theme) -> Div {
+    let lang = state.lang();
+    let status = match &state.ui.update {
+        UpdateStatus::Idle => None,
+        UpdateStatus::Checking => Some(note(tr(lang, "app.update.checking"), theme)),
+        UpdateStatus::UpToDate => Some(note(tr(lang, "app.update.upToDate"), theme)),
+        UpdateStatus::Available(release) => Some(div().text_sm().text_color(theme.accent).child(
+            trf(lang, "app.update.available", &[("version", &release.version)]),
+        )),
+        UpdateStatus::Failed(error) => Some(div().text_xs().text_color(theme.danger).child(trf(
+            lang,
+            "app.update.failed",
+            &[("error", error)],
+        ))),
+    };
+    let download = match &state.ui.update {
+        UpdateStatus::Available(release) => {
+            let url = release.download_url().to_string();
+            Some(
+                button(
+                    "update-settings-download",
+                    tr(lang, "app.update.download"),
+                    ButtonKind::Primary,
+                    theme,
+                )
+                .on_click(move |_, _, cx| cx.open_url(&url)),
+            )
+        }
+        _ => None,
+    };
+    let check = button(
+        "update-check",
+        tr(lang, "app.update.check"),
+        ButtonKind::Secondary,
+        theme,
+    )
+    .on_click(on_click(model, |m, cx| m.check_for_updates(cx)));
+
+    card(theme)
+        .child(heading(tr(lang, "app.update.heading")))
+        .child(div().text_sm().text_color(theme.muted).child(trf(
+            lang,
+            "app.update.current",
+            &[("version", CURRENT_VERSION)],
+        )))
+        .children(status)
+        .child(row(lang.is_rtl()).child(check).children(download))
 }
 
 fn danger_zone(model: &Entity<AppModel>, rtl: bool, theme: Theme) -> Div {
