@@ -634,7 +634,7 @@ impl RequestClientInfo {
 async fn handle_request(req: Request<Incoming>) -> Result<Response<BoxedBody>, hyper::Error> {
     Ok(handle_request_inner(req).await.unwrap_or_else(|err| {
         tracing::error!("Error handling request: {err:?}");
-        err.to_response()
+        err.into_response()
     }))
 }
 
