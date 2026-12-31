@@ -156,6 +156,9 @@ pub struct Ui {
     pub tray_available: Option<bool>,
     pub pending: Vec<PendingSend>,
     pub update: UpdateStatus,
+    pub phase: Option<updater::Phase>,
+    cancel: Option<oneshot::Sender<()>>,
+    cancelling: bool,
     /// The version whose banner was closed with "Later".
     pub update_dismissed: Option<String>,
     /// The running check was asked for, so its failure is shown.
@@ -327,10 +330,19 @@ impl AppModel {
             loop {
                 let snapshot = state.borrow_and_update().clone();
                 let updated = this.update(cx, |model, cx| {
+                    if matches!(model.connection, Connection::Starting)
+                        && matches!(snapshot.server, ServerStatus::Running { .. })
+                        && updater::confirm_startup()
+                    {
+                        model.ui.update = UpdateStatus::Updated;
+                    }
                     model.ui.check_probe(&snapshot);
                     model.connection = Connection::Ready(Box::new(snapshot));
                     model.deliver_tailscale_sends(cx);
                     model.deliver_pending_sends(cx);
+                    if matches!(model.ui.phase, Some(updater::Phase::Waiting(_))) {
+                        model.install_update(cx);
+                    }
                     cx.notify();
                 });
                 if updated.is_err() || state.changed().await.is_err() {
@@ -428,15 +440,102 @@ impl AppModel {
         cx.notify();
     }
 
+    pub fn download(&mut self, cx: &mut Context<Self>) {
+        let UpdateStatus::Available(release) = &self.ui.update else {
+            return;
+        };
+        if self.ui.cancelling || self.ui.cancel.is_some() || release.package.is_none() {
+            return;
+        }
+        let (cancel, mut events) = updater::download(release.clone());
+        self.ui.cancel = Some(cancel);
+        self.ui.phase = Some(updater::Phase::Downloading(0));
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            while let Some(phase) = events.recv().await {
+                if this
+                    .update(cx, |m, cx| {
+                        if !m.ui.cancelling {
+                            m.ui.phase = Some(phase);
+                        }
+                        cx.notify();
+                    })
+                    .is_err()
+                {
+                    return;
+                }
+            }
+            let _ = this.update(cx, |m, cx| {
+                m.ui.cancel = None;
+                m.ui.cancelling = false;
+                if matches!(
+                    m.ui.phase,
+                    Some(updater::Phase::Downloading(_) | updater::Phase::Verifying)
+                ) {
+                    m.ui.phase = None;
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+    pub fn cancel_update(&mut self, cx: &mut Context<Self>) {
+        if let Some(cancel) = self.ui.cancel.take() {
+            let _ = cancel.send(());
+            self.ui.cancelling = true;
+        }
+        self.ui.phase = None;
+        cx.notify();
+    }
+    pub fn install_update(&mut self, cx: &mut Context<Self>) {
+        use updater::Phase;
+        let (Some(Phase::Ready(file) | Phase::Waiting(file)), UpdateStatus::Available(release)) =
+            (&self.ui.phase, &self.ui.update)
+        else {
+            return;
+        };
+        if !self.ui.starting.is_empty()
+            || self
+                .snapshot()
+                .is_none_or(|s| s.transfers.iter().any(|t| !t.state.is_finished()))
+        {
+            self.ui.phase = Some(Phase::Waiting(file.clone()));
+            cx.notify();
+            return;
+        }
+        match updater::restart(file, &release.version) {
+            Ok(()) => {
+                // Windows cannot remove a running executable. Keep the staged files for the worker.
+                if let Some(Phase::Ready(file) | Phase::Waiting(file)) = self.ui.phase.take()
+                    && let Ok(verified) = std::sync::Arc::try_unwrap(file)
+                {
+                    let _ = verified.folder.keep();
+                }
+                self.quit(cx);
+            }
+            Err(error) => {
+                self.ui.phase = Some(Phase::Error(error.to_string()));
+                cx.notify();
+            }
+        }
+    }
+
     /// A check the user asked for, which reports failures.
     pub fn check_for_updates(&mut self, cx: &mut Context<Self>) {
         // Also turns a silent check that is still running into a loud one.
+        if matches!(self.ui.phase, Some(updater::Phase::Error(_))) {
+            self.ui.phase = None;
+        }
         self.ui.update_manual = true;
         self.start_update_check(cx);
     }
 
     fn start_update_check(&mut self, cx: &mut Context<Self>) {
-        if self.ui.update == UpdateStatus::Checking {
+        if self.ui.cancelling
+            || self.ui.phase.is_some()
+            || self.ui.update == UpdateStatus::Checking
+            || (self.ui.update == UpdateStatus::Updated && !self.ui.update_manual)
+        {
             return;
         }
         let previous = std::mem::replace(&mut self.ui.update, UpdateStatus::Checking);

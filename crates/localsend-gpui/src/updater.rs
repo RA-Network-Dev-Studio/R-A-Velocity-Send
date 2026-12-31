@@ -1,37 +1,47 @@
-//! Asks GitHub whether a newer release has been published.
-
+//! Stable Windows packages from the official GitHub release feed.
+use anyhow::{Context as _, ensure};
+use localsend_core::install;
 use serde::Deserialize;
-use std::time::Duration;
-use tokio::sync::oneshot;
+use sha2::{Digest, Sha256};
+use std::{sync::Arc, time::Duration};
+use tokio::sync::{mpsc, oneshot};
 
 pub const CURRENT_VERSION: &str = env!("CARGO_PKG_VERSION");
-
+pub const RELEASES: &str = "https://github.com/RA-Network-Dev-Studio/R-A-Velocity-Send/releases";
 const LATEST_RELEASE: &str =
     "https://api.github.com/repos/RA-Network-Dev-Studio/R-A-Velocity-Send/releases/latest";
 const USER_AGENT: &str = concat!("RA-Velocity-Send/", env!("CARGO_PKG_VERSION"));
-const TIMEOUT: Duration = Duration::from_secs(10);
-const SETUP_ASSET: &str = "ra-velocity-send-setup.exe";
-const PORTABLE_ASSET: &str = "ra-velocity-send-portable.exe";
+const LIMIT: u64 = 128 * 1024 * 1024;
+// Set only by reviewed source change after out-of-band approval by Adam or Roy.
+const PUBLISHER: Option<&str> = None;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ReleaseInfo {
-    /// The tag without its leading `v`.
     pub version: String,
     pub html_url: String,
-    /// The release notes. Not shown yet.
-    #[allow(dead_code)]
-    pub body: String,
-    pub setup_url: Option<String>,
-    /// Not offered yet: the buttons download Setup.
-    #[allow(dead_code)]
-    pub portable_url: Option<String>,
+    pub package: Option<Package>,
+}
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Package {
+    name: String,
+    url: String,
+    digest: String,
+    size: u64,
 }
 
-impl ReleaseInfo {
-    /// The installer, or else the release page.
-    pub fn download_url(&self) -> &str {
-        self.setup_url.as_deref().unwrap_or(&self.html_url)
-    }
+#[derive(Debug)]
+pub struct Verified {
+    pub folder: tempfile::TempDir,
+    pub name: String,
+    pub digest: String,
+}
+#[derive(Debug)]
+pub enum Phase {
+    Downloading(u64),
+    Verifying,
+    Ready(Arc<Verified>),
+    Waiting(Arc<Verified>),
+    Error(String),
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -42,127 +52,328 @@ pub enum UpdateStatus {
     UpToDate,
     Available(ReleaseInfo),
     Failed(String),
+    Updated,
 }
 
 #[derive(Deserialize)]
 struct Release {
     tag_name: String,
-    html_url: String,
-    body: Option<String>,
-    #[serde(default)]
+    draft: bool,
+    prerelease: bool,
     assets: Vec<Asset>,
 }
-
 #[derive(Deserialize)]
 struct Asset {
     name: String,
     browser_download_url: String,
+    digest: Option<String>,
+    size: u64,
 }
 
-/// `2.2.1`, `v2.2` or `2.2.1-rc1` as numbers. A suffix is ignored.
-pub fn parse_semver(text: &str) -> Option<(u64, u64, u64)> {
-    let text = text.trim();
-    let text = text.strip_prefix(['v', 'V']).unwrap_or(text);
-    let core = text.split(['-', '+']).next()?;
-    let mut parts = core.split('.').map(|part| part.parse::<u64>().ok());
-    let major = parts.next()??;
-    let minor = parts.next().unwrap_or(Some(0))?;
-    let patch = parts.next().unwrap_or(Some(0))?;
-    parts.next().is_none().then_some((major, minor, patch))
+fn package_name(windows_x64: bool, installed: bool) -> Option<&'static str> {
+    windows_x64.then_some(if installed {
+        "ra-velocity-send-setup.exe"
+    } else {
+        "ra-velocity-send-portable.exe"
+    })
 }
-
-fn evaluate(release: Release, current: &str) -> Result<UpdateStatus, String> {
-    let tag = release.tag_name.trim();
-    let version = tag.strip_prefix(['v', 'V']).unwrap_or(tag).to_string();
-    let latest = parse_semver(&version).ok_or_else(|| format!("unexpected tag \"{tag}\""))?;
-    if Some(latest) <= parse_semver(current) {
+fn select(release: &Release, name: &str) -> Option<Package> {
+    let mut matches = release.assets.iter().filter(|a| a.name == name);
+    let a = matches.next()?;
+    let url = format!("{RELEASES}/download/{}/{name}", release.tag_name);
+    let digest = a.digest.as_ref()?.strip_prefix("sha256:")?;
+    if matches.next().is_some()
+        || a.browser_download_url != url
+        || !(1..=LIMIT).contains(&a.size)
+        || decode_hex::<32>(digest).is_err()
+    {
+        return None;
+    }
+    Some(Package {
+        name: name.into(),
+        url,
+        digest: digest.into(),
+        size: a.size,
+    })
+}
+fn evaluate(release: Release, current: &str) -> anyhow::Result<UpdateStatus> {
+    let v = semver::Version::parse(
+        release
+            .tag_name
+            .strip_prefix('v')
+            .unwrap_or(&release.tag_name),
+    )?;
+    if release.draft
+        || release.prerelease
+        || !v.pre.is_empty()
+        || !v.cmp_precedence(&semver::Version::parse(current)?).is_gt()
+    {
         return Ok(UpdateStatus::UpToDate);
     }
-    let asset = |wanted: &str| {
-        release
-            .assets
-            .iter()
-            .find(|a| a.name.eq_ignore_ascii_case(wanted))
-            .map(|a| a.browser_download_url.clone())
-    };
+    let exe = std::env::current_exe()?;
+    let installed = exe.parent().is_some_and(install::is_installed);
+    let package = package_name(cfg!(all(windows, target_arch = "x86_64")), installed)
+        .and_then(|name| select(&release, name));
     Ok(UpdateStatus::Available(ReleaseInfo {
-        setup_url: asset(SETUP_ASSET),
-        portable_url: asset(PORTABLE_ASSET),
-        version,
-        html_url: release.html_url,
-        body: release.body.unwrap_or_default(),
+        version: v.to_string(),
+        html_url: format!("{RELEASES}/tag/{}", release.tag_name),
+        package,
     }))
 }
-
-async fn fetch() -> Result<UpdateStatus, String> {
-    // Fails only if a provider is already installed, which is just as good.
+fn client() -> reqwest::Result<reqwest::Client> {
     let _ = rustls::crypto::ring::default_provider().install_default();
-    let describe = |error: reqwest::Error| error.without_url().to_string();
-    let client = reqwest::Client::builder()
-        .user_agent(USER_AGENT)
-        .timeout(TIMEOUT)
+    reqwest::Client::builder()
         .https_only(true)
+        .user_agent(USER_AGENT)
+        .connect_timeout(Duration::from_secs(10))
+        .read_timeout(Duration::from_secs(20))
         .build()
-        .map_err(describe)?;
-    let release = client
+}
+async fn fetch() -> anyhow::Result<UpdateStatus> {
+    let release = client()?
         .get(LATEST_RELEASE)
-        .header("Accept", "application/vnd.github+json")
+        .timeout(Duration::from_secs(12))
         .send()
-        .await
-        .and_then(reqwest::Response::error_for_status)
-        .map_err(describe)?
-        .json::<Release>()
-        .await
-        .map_err(describe)?;
+        .await?
+        .error_for_status()?
+        .json()
+        .await?;
     evaluate(release, CURRENT_VERSION)
 }
 
-/// Runs the request on its own thread and runtime, since `reqwest` needs tokio
-/// and the caller is on GPUI's executor. The result is never `Idle` or
-/// `Checking`.
+// Retain the temporary directory until the worker has taken ownership.
+pub fn restart(verified: &Verified, version: &str) -> anyhow::Result<()> {
+    ensure!(
+        PUBLISHER.is_some() && cfg!(windows),
+        "Installation disabled"
+    );
+    let exe = std::env::current_exe()?;
+    let installed = install::is_installed(exe.parent().context("Missing install folder")?);
+    ensure!(
+        Some(verified.name.as_str()) == package_name(cfg!(target_arch = "x86_64"), installed),
+        "Package mode changed"
+    );
+    let data = localsend_core::paths::AppPaths::system()
+        .context("Missing app directory")?
+        .data_dir;
+    let mut worker = std::process::Command::new("powershell.exe");
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        worker.creation_flags(0x08000000);
+    }
+    worker
+        .args([
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            include_str!("update.ps1"),
+        ])
+        .env("VELOCITY_PARENT", std::process::id().to_string())
+        .env("VELOCITY_ACK", uuid::Uuid::new_v4().to_string())
+        .env("VELOCITY_VERSION", version)
+        .env("VELOCITY_DATA", data)
+        .env(
+            "VELOCITY_PACKAGE",
+            verified.folder.path().join(&verified.name),
+        )
+        .env("VELOCITY_DIGEST", &verified.digest)
+        .env("VELOCITY_TARGET", exe)
+        .env("VELOCITY_INSTALLED", if installed { "yes" } else { "no" })
+        .spawn()?;
+    Ok(())
+}
+
+pub fn confirm_startup() -> bool {
+    let Some(token) = std::env::var_os("VELOCITY_ACK") else {
+        return false;
+    };
+    let Ok(id) = uuid::Uuid::parse_str(&token.to_string_lossy()) else {
+        return false;
+    };
+    let Some(paths) = localsend_core::paths::AppPaths::system() else {
+        return false;
+    };
+    use std::io::Write;
+    std::fs::File::create_new(paths.data_dir.join(id.to_string()))
+        .and_then(|mut f| f.write_all(CURRENT_VERSION.as_bytes()))
+        .is_ok()
+}
+
+pub fn publisher_configured() -> bool {
+    PUBLISHER.is_some()
+}
 pub fn check() -> oneshot::Receiver<Result<UpdateStatus, String>> {
     let (tx, rx) = oneshot::channel();
     std::thread::spawn(move || {
         let result = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
-            .map_err(|error| error.to_string())
-            .and_then(|runtime| runtime.block_on(fetch()));
-        // The receiver is gone only if the app is already closing.
+            .map_err(|e| e.to_string())
+            .and_then(|runtime| runtime.block_on(fetch()).map_err(|e| e.to_string()));
         let _ = tx.send(result);
     });
     rx
 }
 
+fn hex(bytes: &[u8]) -> String {
+    use std::fmt::Write;
+    let mut result = String::with_capacity(bytes.len() * 2);
+    for byte in bytes {
+        write!(result, "{byte:02x}").unwrap();
+    }
+    result
+}
+fn decode_hex<const N: usize>(s: &str) -> anyhow::Result<[u8; N]> {
+    ensure!(
+        s.len() == 2 * N && s.is_ascii(),
+        "Invalid verification data"
+    );
+    let mut bytes = [0; N];
+    for (n, byte) in bytes.iter_mut().enumerate() {
+        *byte = u8::from_str_radix(&s[2 * n..2 * n + 2], 16)?;
+    }
+    Ok(bytes)
+}
+fn verify(
+    package: &Package,
+    version: &str,
+    hash: &str,
+    key: Option<&str>,
+    sig: &[u8],
+) -> anyhow::Result<()> {
+    ensure!(hash == package.digest, "SHA-256 mismatch");
+    let key = ed25519_dalek::VerifyingKey::from_bytes(&decode_hex(
+        key.context("No approved publisher key in this build")?,
+    )?)?;
+    let message = format!(
+        "R&A Velocity Send\nv{version}\nwindows-x86_64\n{}\n{}\n{hash}\n",
+        package.name, package.size
+    );
+    let signature = ed25519_dalek::Signature::from_slice(sig)?;
+    key.verify_strict(message.as_bytes(), &signature)
+        .context("Invalid publisher signature")
+}
+async fn stream(info: ReleaseInfo, tx: &mpsc::UnboundedSender<Phase>) -> anyhow::Result<()> {
+    use std::io::Write;
+    let package = info.package.context("Unsupported package")?;
+    let folder = tempfile::Builder::new().prefix("velocity-").tempdir()?;
+    let mut out = std::fs::File::create_new(folder.path().join(&package.name))?;
+    let http = client()?;
+    let mut response = http.get(&package.url).send().await?.error_for_status()?;
+    let mut hash = Sha256::new();
+    let mut total = 0;
+    let mut percent = 0;
+    while let Some(chunk) = response.chunk().await? {
+        total += chunk.len() as u64;
+        ensure!(total <= package.size, "Oversized package");
+        out.write_all(&chunk)?;
+        hash.update(&chunk);
+        let next = 100 * total / package.size;
+        if next > percent {
+            percent = next;
+            let _ = tx.send(Phase::Downloading(percent));
+        }
+    }
+    ensure!(total == package.size, "Incomplete download");
+    out.sync_all()?;
+    drop(out);
+    let _ = tx.send(Phase::Verifying);
+    let digest = hex(&hash.finalize());
+    ensure!(digest == package.digest, "SHA-256 mismatch");
+    ensure!(
+        PUBLISHER.is_some(),
+        "No approved publisher key in this build"
+    );
+    let mut signature = http
+        .get(format!("{}.manifest.sig", package.url))
+        .send()
+        .await?
+        .error_for_status()?;
+    let mut bytes = Vec::new();
+    while let Some(chunk) = signature.chunk().await? {
+        ensure!(bytes.len() + chunk.len() <= 64, "Invalid signature size");
+        bytes.extend_from_slice(&chunk);
+    }
+    verify(&package, &info.version, &digest, PUBLISHER, &bytes)?;
+    let _ = tx.send(Phase::Ready(Arc::new(Verified {
+        folder,
+        name: package.name,
+        digest,
+    })));
+    Ok(())
+}
+pub fn download(info: ReleaseInfo) -> (oneshot::Sender<()>, mpsc::UnboundedReceiver<Phase>) {
+    let (tx, rx) = mpsc::unbounded_channel();
+    let (cancel, cancelled) = oneshot::channel();
+    std::thread::spawn(move || {
+        let run = || -> anyhow::Result<()> {
+            let runtime = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()?;
+            runtime.block_on(async {
+    tokio::select! {
+        _ = cancelled => Ok(()),
+        result = tokio::time::timeout(Duration::from_secs(300), stream(info, &tx)) => result?,
+    }
+})
+        };
+        if let Err(error) = run() {
+            let _ = tx.send(Phase::Error(error.to_string()));
+        }
+    });
+    (cancel, rx)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn versions_compare_by_number() {
-        assert!(parse_semver("2.2.1") > parse_semver("2.2.0"));
-        assert!(parse_semver("v2.10.0") > parse_semver("2.9.9"));
-        assert_eq!(parse_semver("v2.2"), Some((2, 2, 0)));
-        assert_eq!(parse_semver("latest"), None);
-        assert_eq!(parse_semver("2.2.0.1"), None);
+    use ed25519_dalek::{Signer as _, SigningKey};
+    fn package() -> Package {
+        Package {
+            name: "ra-velocity-send-portable.exe".into(),
+            url: String::new(),
+            digest: hex(&Sha256::digest(b"abc")),
+            size: 3,
+        }
     }
-
     #[test]
-    fn only_a_newer_release_is_offered() {
-        let release = |tag: &str| Release {
-            tag_name: tag.to_string(),
-            html_url: "https://github.com/page".to_string(),
-            body: None,
-            assets: vec![],
+    fn rejects_prereleases_and_ambiguous_or_foreign_assets() {
+        let p = package();
+        assert_eq!(package_name(false, true), None);
+        assert_eq!(package_name(true, false), Some(p.name.as_str()));
+        assert_eq!(package_name(true, true), Some("ra-velocity-send-setup.exe"));
+        let asset = || Asset {
+            name: p.name.clone(),
+            browser_download_url: format!("{RELEASES}/download/v2.10.0/{}", p.name),
+            size: 3,
+            digest: Some(format!("sha256:{}", p.digest)),
         };
-        assert_eq!(
-            evaluate(release("v2.2.0"), "2.2.0"),
-            Ok(UpdateStatus::UpToDate)
-        );
-        let Ok(UpdateStatus::Available(found)) = evaluate(release("v2.2.1"), "2.2.0") else {
-            panic!("no update");
+        let mut r = Release {
+            tag_name: "v2.10.0".into(),
+            draft: false,
+            prerelease: false,
+            assets: vec![asset()],
         };
-        assert_eq!(found.version, "2.2.1");
-        assert_eq!(found.download_url(), "https://github.com/page");
+        assert!(select(&r, &p.name).is_some());
+        r.assets.push(asset());
+        assert!(select(&r, &p.name).is_none());
+        r.assets.pop();
+        r.assets[0].browser_download_url = "https://example.org".into();
+        assert!(select(&r, &p.name).is_none());
+        r.tag_name = "v2.10.0-rc.1".into();
+        assert_eq!(evaluate(r, "2.9.9").unwrap(), UpdateStatus::UpToDate);
+    }
+    #[test]
+    fn requires_both_exact_digest_and_signed_manifest() {
+        let p = package();
+        let signer = SigningKey::from_bytes(&[27; 32]);
+        let key = hex(&signer.verifying_key().to_bytes());
+        let sig=signer.sign(format!("R&A Velocity Send\nv2.4.0\nwindows-x86_64\nra-velocity-send-portable.exe\n3\n{}\n",p.digest).as_bytes()).to_bytes();
+        assert!(verify(&p, "2.4.0", &p.digest, Some(&key), &sig).is_ok());
+        assert!(verify(&p, "2.4.0", &p.digest, None, &sig).is_err());
+        assert!(verify(&p, "2.4.0", "wrong", Some(&key), &sig).is_err());
+        assert!(verify(&p, "2.4.1", &p.digest, Some(&key), &sig).is_err());
+        assert!(verify(&p, "2.4.0", &p.digest, Some(&key), &[0; 64]).is_err());
     }
 }

@@ -184,7 +184,9 @@ fn shortcut_working_dir(data: &[u8]) -> Option<PathBuf> {
     let length = 2 * u16_at(at)?;
     let units: Vec<u16> = data
         .get(at.checked_add(2)?..at.checked_add(2 + length)?)?
-        .chunks_exact(2)
+        .as_chunks::<2>()
+        .0
+        .iter()
         .map(|pair| u16::from_le_bytes([pair[0], pair[1]]))
         .collect();
     let text = String::from_utf16(&units).ok()?;

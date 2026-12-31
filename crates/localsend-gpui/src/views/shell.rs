@@ -201,7 +201,7 @@ impl Render for RootView {
             UpdateStatus::Available(release)
                 if model.ui.update_dismissed.as_ref() != Some(&release.version) =>
             {
-                Some(update_banner(release, &self.model, lang, theme))
+                Some(update_banner(model, release, &self.model, lang, theme))
             }
             _ => None,
         };
@@ -315,12 +315,12 @@ impl Render for RootView {
 
 /// The glowing strip that offers a newer release.
 fn update_banner(
+    state: &AppModel,
     release: &ReleaseInfo,
     model: &Entity<AppModel>,
     lang: Lang,
     theme: Theme,
 ) -> AnyElement {
-    let url = release.download_url().to_string();
     let title = trf(lang, "app.update.title", &[("version", &release.version)]);
     let mut tint = theme.accent;
     tint.a = 0.12;
@@ -351,15 +351,7 @@ fn update_banner(
                 .font_weight(FontWeight::SEMIBOLD)
                 .child(title),
         )
-        .child(
-            button(
-                "update-download",
-                tr(lang, "app.update.downloadUpdate"),
-                ButtonKind::Primary,
-                theme,
-            )
-            .on_click(move |_, _, cx| cx.open_url(&url)),
-        )
+        .child(settings::update_action(state, release, model, theme))
         .child(
             button(
                 "update-later",

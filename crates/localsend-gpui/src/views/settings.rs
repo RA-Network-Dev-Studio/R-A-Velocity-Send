@@ -518,10 +518,82 @@ pub fn categories(state: &AppModel, model: &Entity<AppModel>, theme: Theme) -> A
         .into_any_element()
 }
 
+pub fn update_action(
+    state: &AppModel,
+    release: &crate::updater::ReleaseInfo,
+    model: &Entity<AppModel>,
+    theme: Theme,
+) -> Div {
+    use crate::updater::Phase;
+    let lang = state.lang();
+    let url = release.html_url.clone();
+    let mut actions = row(lang.is_rtl());
+    let cancel = button(
+        "cancel-update",
+        tr(lang, "general.cancel"),
+        ButtonKind::Secondary,
+        theme,
+    )
+    .on_click(on_click(model, |m, cx| m.cancel_update(cx)));
+    match &state.ui.phase {
+        Some(Phase::Downloading(percent)) => {
+            actions = actions
+                .child(format!("{} {percent}%", tr(lang, "app.downloading")))
+                .child(cancel)
+        }
+        Some(Phase::Verifying) => actions = actions.child(tr(lang, "app.verifying")).child(cancel),
+        Some(Phase::Waiting(_)) => {
+            actions = actions.child(tr(lang, "app.waitTransfers")).child(cancel)
+        }
+        Some(Phase::Ready(_)) => {
+            actions = actions.child(
+                button(
+                    "install-update",
+                    tr(lang, "app.installRestart"),
+                    ButtonKind::Primary,
+                    theme,
+                )
+                .on_click(on_click(model, |m, cx| m.install_update(cx))),
+            )
+        }
+        phase => {
+            if let Some(Phase::Error(error)) = phase {
+                actions = actions.child(
+                    div()
+                        .text_xs()
+                        .text_color(theme.danger)
+                        .child(error.clone()),
+                );
+            }
+            if release.package.is_some() && crate::updater::publisher_configured() {
+                actions = actions.child(
+                    button(
+                        "download-update",
+                        tr(lang, "app.update.download"),
+                        ButtonKind::Primary,
+                        theme,
+                    )
+                    .on_click(on_click(model, |m, cx| m.download(cx))),
+                );
+            }
+        }
+    }
+    actions.child(
+        button(
+            "release-page",
+            tr(lang, "app.notes"),
+            ButtonKind::Secondary,
+            theme,
+        )
+        .on_click(move |_, _, cx| cx.open_url(&url)),
+    )
+}
+
 fn updates(state: &AppModel, model: &Entity<AppModel>, theme: Theme) -> Div {
     let lang = state.lang();
     let status = match &state.ui.update {
         UpdateStatus::Idle => None,
+        UpdateStatus::Updated => Some(note(tr(lang, "app.updated"), theme)),
         UpdateStatus::Checking => Some(note(tr(lang, "app.update.checking"), theme)),
         UpdateStatus::UpToDate => Some(note(tr(lang, "app.update.upToDate"), theme)),
         UpdateStatus::Available(release) => {
@@ -537,20 +609,13 @@ fn updates(state: &AppModel, model: &Entity<AppModel>, theme: Theme) -> Div {
             &[("error", error)],
         ))),
     };
-    let download = match &state.ui.update {
-        UpdateStatus::Available(release) => {
-            let url = release.download_url().to_string();
-            Some(
-                button(
-                    "update-settings-download",
-                    tr(lang, "app.update.download"),
-                    ButtonKind::Primary,
-                    theme,
-                )
-                .on_click(move |_, _, cx| cx.open_url(&url)),
-            )
-        }
-        _ => None,
+    let download = if let UpdateStatus::Available(release) = &state.ui.update {
+        update_action(state, release, model, theme)
+    } else {
+        row(lang.is_rtl()).child(
+            button("notes", tr(lang, "app.notes"), ButtonKind::Secondary, theme)
+                .on_click(|_, _, cx| cx.open_url(crate::updater::RELEASES)),
+        )
     };
     let check = button(
         "update-check",
@@ -568,7 +633,17 @@ fn updates(state: &AppModel, model: &Entity<AppModel>, theme: Theme) -> Div {
             &[("version", CURRENT_VERSION)],
         )))
         .children(status)
-        .child(row(lang.is_rtl()).child(check).children(download))
+        .child(row(lang.is_rtl()).child(check).child(download))
+        .child(
+            button(
+                "support",
+                tr(lang, "app.support"),
+                ButtonKind::Secondary,
+                theme,
+            )
+            .opacity(0.5)
+            .cursor_default(),
+        )
 }
 
 fn danger_zone(model: &Entity<AppModel>, rtl: bool, theme: Theme) -> Div {
