@@ -245,8 +245,7 @@ mod windows {
     fn registry_text(name: &str) -> Option<String> {
         const HKEY_CURRENT_USER: isize = 0x8000_0001_u32 as i32 as isize;
         const RRF_RT_REG_SZ: u32 = 0x2;
-        let subkey =
-            wide(r"Software\Microsoft\Windows\CurrentVersion\Uninstall\RAVelocitySend");
+        let subkey = wide(r"Software\Microsoft\Windows\CurrentVersion\Uninstall\RAVelocitySend");
         let name = wide(name);
         let mut buffer = vec![0u16; 32 * 1024];
         let mut bytes = (buffer.len() * 2) as u32;
@@ -334,7 +333,10 @@ mod tests {
     #[test]
     fn an_uninstall_string_gives_its_folder() {
         let expected = Some(PathBuf::from("/apps/R&A Velocity Send"));
-        assert_eq!(uninstaller_dir("\"/apps/R&A Velocity Send/u.exe\""), expected);
+        assert_eq!(
+            uninstaller_dir("\"/apps/R&A Velocity Send/u.exe\""),
+            expected
+        );
         assert_eq!(uninstaller_dir("/apps/R&A Velocity Send/u.exe"), expected);
         assert_eq!(uninstaller_dir(""), None);
     }

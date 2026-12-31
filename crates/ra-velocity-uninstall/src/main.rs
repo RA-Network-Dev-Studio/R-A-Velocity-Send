@@ -423,12 +423,9 @@ impl Render for Uninstaller {
                             .font_weight(FontWeight::BOLD)
                             .child("Remove R&A Velocity Send"),
                     )
-                    .child(
-                        div()
-                            .text_sm()
-                            .text_color(theme.secondary)
-                            .child("Checks the usual places on your local drives for Setup's installs."),
-                    ),
+                    .child(div().text_sm().text_color(theme.secondary).child(
+                        "Checks the usual places on your local drives for Setup's installs.",
+                    )),
             );
         let page = if self.state == State::Confirm {
             self.confirm_page(theme, cx)

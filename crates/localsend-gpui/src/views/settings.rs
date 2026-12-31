@@ -339,9 +339,13 @@ fn updates(state: &AppModel, model: &Entity<AppModel>, theme: Theme) -> Div {
         UpdateStatus::Idle => None,
         UpdateStatus::Checking => Some(note(tr(lang, "app.update.checking"), theme)),
         UpdateStatus::UpToDate => Some(note(tr(lang, "app.update.upToDate"), theme)),
-        UpdateStatus::Available(release) => Some(div().text_sm().text_color(theme.accent).child(
-            trf(lang, "app.update.available", &[("version", &release.version)]),
-        )),
+        UpdateStatus::Available(release) => {
+            Some(div().text_sm().text_color(theme.accent).child(trf(
+                lang,
+                "app.update.available",
+                &[("version", &release.version)],
+            )))
+        }
         UpdateStatus::Failed(error) => Some(div().text_xs().text_color(theme.danger).child(trf(
             lang,
             "app.update.failed",

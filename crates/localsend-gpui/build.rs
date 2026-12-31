@@ -13,7 +13,9 @@ fn embed_icon() {
             .set_icon(ICON)
             .set("ProductName", "R&A Velocity Send")
             .set("FileDescription", "R&A Velocity Send");
-        resource.compile().expect("cannot embed the Windows resources");
+        resource
+            .compile()
+            .expect("cannot embed the Windows resources");
     };
 }
 

@@ -304,7 +304,9 @@ fn windows_shortcut(folder: &str, exe: Option<&Path>) -> io::Result<()> {
     if let Some(exe) = exe {
         shell.env("RAV_EXE", exe);
         if let Some(dir) = exe.parent() {
-            shell.env("RAV_DIR", dir).env("RAV_ICON", dir.join(ICON_NAME));
+            shell
+                .env("RAV_DIR", dir)
+                .env("RAV_ICON", dir.join(ICON_NAME));
         }
     }
     run(&mut shell)

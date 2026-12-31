@@ -47,8 +47,7 @@ fn embed(out: &Path, program: &str, variable: &str, payload: &str) {
         None => fallback(profile, &name).unwrap_or(built),
     };
     println!("cargo:rerun-if-changed={}", source.display());
-    let usable = fs::metadata(&source)
-        .is_ok_and(|m| m.is_file() && m.len() >= MIN_PROGRAM_BYTES);
+    let usable = fs::metadata(&source).is_ok_and(|m| m.is_file() && m.len() >= MIN_PROGRAM_BYTES);
     let target = out.join(payload);
     if usable {
         fs::copy(&source, target).expect("cannot copy a program into OUT_DIR");
@@ -82,14 +81,21 @@ fn embed_icon() {
             .set_icon(ICON)
             .set("ProductName", "R&A Velocity Send")
             .set("FileDescription", "R&A Velocity Send Setup");
-        resource.compile().expect("cannot embed the Windows resources");
+        resource
+            .compile()
+            .expect("cannot embed the Windows resources");
     };
 }
 
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     let out = PathBuf::from(env::var_os("OUT_DIR").expect("cargo sets OUT_DIR"));
-    embed(&out, "ra-velocity-send-portable", "RA_VELOCITY_APP_BIN", "app.bin");
+    embed(
+        &out,
+        "ra-velocity-send-portable",
+        "RA_VELOCITY_APP_BIN",
+        "app.bin",
+    );
     embed(
         &out,
         "ra-velocity-send-uninstall",
