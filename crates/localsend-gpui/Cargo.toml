@@ -11,6 +11,10 @@ name = "ra-velocity-send-portable"
 path = "src/main.rs"
 
 [dependencies]
+semver = "1"
+tempfile = "3"
+sha2.workspace = true
+ed25519-dalek.workspace = true
 localsend-core.workspace = true
 ra-velocity-ui.workspace = true
 gpui.workspace = true
