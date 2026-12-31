@@ -146,6 +146,8 @@ pub struct Ui {
     pub settings_error: Option<(SettingsSection, &'static str)>,
     pub languages_open: bool,
     pub category: usize,
+    pub celebration: Option<i16>,
+    pub preview: bool,
     pub pending_https: Option<bool>,
     pub language_cursor: usize,
     pub language_scroll: ScrollHandle,
@@ -345,6 +347,21 @@ impl AppModel {
                     // Fails only if the engine has already stopped.
                     let _ = engine.send(Command::Shutdown).await;
                 }
+            }
+        })
+        .detach();
+
+        #[cfg(not(test))]
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(Duration::from_secs(2)).await;
+            let now = jiff::Zoned::now();
+            let preview = std::env::var_os("VELOCITY_PREVIEW_NEW_YEAR").is_some();
+            if preview || (now.month() == 1 && now.day() <= 3) {
+                let _ = this.update(cx, |model, cx| {
+                    model.ui.preview = preview;
+                    model.ui.celebration = Some(now.year());
+                    cx.notify();
+                });
             }
         })
         .detach();

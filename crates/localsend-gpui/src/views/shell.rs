@@ -46,6 +46,8 @@ pub struct RootView {
     inputs: Inputs,
     settings: Option<SettingsInputs>,
     indicator: Indicator,
+    celebration: Option<std::time::Instant>,
+    celebration_focus: FocusHandle,
 }
 
 impl RootView {
@@ -65,6 +67,8 @@ impl RootView {
             inputs,
             settings,
             indicator: Indicator::default(),
+            celebration: None,
+            celebration_focus: cx.focus_handle(),
             model,
             pin_focus: cx.focus_handle(),
             pin_session: None,
@@ -201,7 +205,44 @@ impl Render for RootView {
             }
             _ => None,
         };
-        let dialog = dialogs::current(model, snapshot, &self.model, &self.pin_focus, theme);
+        let mut dialog = dialogs::current(model, snapshot, &self.model, &self.pin_focus, theme);
+        if dialog.is_some() {
+            self.celebration = None;
+        } else if let Some(year) = model.ui.celebration.filter(|year| {
+            self.celebration.is_some()
+                || model.ui.preview
+                || snapshot.settings.last_new_year != Some(*year)
+        }) {
+            if self.celebration.is_none() {
+                let focus = self.celebration_focus.clone();
+                window.on_next_frame(move |window, cx| window.focus(&focus, cx));
+                if !model.ui.preview {
+                    let model = self.model.clone();
+                    window.on_next_frame(move |_, cx| {
+                        model.update(cx, |m, cx| {
+                            m.change_settings(|s| s.last_new_year = Some(year), cx)
+                        })
+                    });
+                }
+            }
+            let start = self.celebration.get_or_insert_with(std::time::Instant::now);
+            let t = if reduced {
+                2.
+            } else {
+                start.elapsed().as_secs_f32()
+            };
+            if t < 1.8 {
+                window.request_animation_frame();
+            }
+            dialog = Some(dialogs::celebrate(
+                &self.model,
+                &self.celebration_focus,
+                theme,
+                lang,
+                year,
+                t,
+            ));
+        }
 
         let column = div()
             .w_full()

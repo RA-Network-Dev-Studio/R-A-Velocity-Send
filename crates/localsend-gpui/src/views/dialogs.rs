@@ -425,3 +425,111 @@ fn type_pin(
     }
     cx.notify();
 }
+
+pub fn celebrate(
+    model: &Entity<AppModel>,
+    focus: &FocusHandle,
+    theme: Theme,
+    lang: crate::i18n::Lang,
+    year: i16,
+    t: f32,
+) -> AnyElement {
+    let phase = |start: f32, length: f32| ((t - start) / length).clamp(0., 1.);
+    let sweep = phase(0., 0.55);
+    let mark = div()
+        .relative()
+        .overflow_hidden()
+        .size(px(110.))
+        .rounded(px(24.))
+        .child(ra_velocity_ui::logo(theme.dark, px(110.)))
+        .when(sweep < 1., |d| {
+            d.child(
+                div()
+                    .absolute()
+                    .top_0()
+                    .h_full()
+                    .left(px(150. * sweep - 40.))
+                    .w(px(40.))
+                    .bg(gpui::linear_gradient(
+                        90.,
+                        gpui::linear_color_stop(gpui::transparent_black(), 0.),
+                        gpui::linear_color_stop(gpui::white().opacity(0.32), 1.),
+                    )),
+            )
+        });
+    let title = div()
+        .flex()
+        .mirror(lang.is_rtl())
+        .justify_center()
+        .flex_wrap()
+        .gap_2()
+        .font_family(ra_velocity_ui::FONT_DISPLAY)
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_2xl()
+        .children(
+            tr(lang, "app.newYear")
+                .split_whitespace()
+                .enumerate()
+                .map(|(i, word)| {
+                    div()
+                        .opacity(phase(0.3 + i as f32 * 0.09, 0.32))
+                        .child(word)
+                }),
+        );
+    let confetti = (0..20).map(|i| {
+        let p = phase(0.53 + (i % 5) as f32 * 0.04, 1.1);
+        let v = (i % 7) as f32 * 12. + 100.;
+        let x = (if i % 2 == 0 { 1. } else { -1. }) * (65. + (i * 37 % 125) as f32);
+        div()
+            .absolute()
+            .left(px(196. + x * p))
+            .top(px(78. - v * p + 260. * p * p))
+            .w(px(4.))
+            .h(px(7.))
+            .rounded_sm()
+            .bg([theme.accent, theme.accent2, theme.success][i % 3])
+            .opacity((1. - p) * p * 4.)
+    });
+    let panel = card(theme)
+        .relative()
+        .overflow_hidden()
+        .items_center()
+        .bg(theme.sheet)
+        .id("new-year")
+        .track_focus(focus)
+        .on_key_down({
+            let model = model.clone();
+            move |event, _, cx| {
+                if event.keystroke.key == "escape" {
+                    model.update(cx, |m, cx| {
+                        m.ui.celebration = None;
+                        cx.notify();
+                    });
+                    cx.stop_propagation();
+                }
+            }
+        })
+        .child(mark)
+        .child(title)
+        .child(
+            div()
+                .text_xl()
+                .text_color(theme.accent)
+                .opacity(phase(0.65, 0.25))
+                .child(year.to_string()),
+        )
+        .when(t < 1.8, |d| d.children(confetti))
+        .child(
+            button(
+                "dismiss-year",
+                tr(lang, "app.dismiss"),
+                ButtonKind::Secondary,
+                theme,
+            )
+            .on_click(on_click(model, |m, cx| {
+                m.ui.celebration = None;
+                cx.notify();
+            })),
+        );
+    backdrop(panel.into_any_element(), theme)
+}
