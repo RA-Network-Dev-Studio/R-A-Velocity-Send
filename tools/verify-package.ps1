@@ -12,7 +12,7 @@ $version = (Get-Content Cargo.toml | Select-String '^version = "([^"]+)"').Match
 $master = [Drawing.Icon]::new((Resolve-Path 'assets/img/ra-velocity-send.ico').Path,32,32).ToBitmap()
 foreach ($program in 'portable','uninstall','setup') {
     $file = Get-Item "target/release/ra-velocity-send-$program.exe"
-    if ($file.VersionInfo.ProductVersion -notlike "$version*") { throw "$program version mismatch" }
+    if ($file.VersionInfo.ProductVersion -ne $version) { throw "$program version mismatch" }
     $bitmap = [Drawing.Icon]::ExtractAssociatedIcon($file.FullName).ToBitmap()
     if ($bitmap.Width -ne 32) { throw "Unexpected $program icon size" }
     foreach ($x in 0..31) {

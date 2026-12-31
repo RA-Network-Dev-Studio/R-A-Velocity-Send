@@ -34,6 +34,8 @@ jobs:
         run: cargo clippy --locked --workspace --all-targets -- -D warnings
       - if: matrix.job == 'quality'
         run: cargo test --locked --workspace
+      - if: matrix.job == 'quality'
+        run: ./tools/test-update.ps1
       - if: matrix.job == 'package'
         run: cargo build --locked --release --bin ra-velocity-send-portable
       - if: matrix.job == 'package'

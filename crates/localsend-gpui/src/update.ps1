@@ -12,7 +12,11 @@ try {
     $parent = Get-Process -Id $env:VELOCITY_PARENT -ErrorAction SilentlyContinue
     if ($parent -and !$parent.WaitForExit(30000)) { throw 'App still running' }
     $lock = [IO.File]::Open((Join-Path $env:VELOCITY_DATA 'instance.lock'), 'Open', 'ReadWrite', 'None')
-    if ((Get-FileHash -LiteralPath $package).Hash -ne $env:VELOCITY_DIGEST) { throw 'Package changed' }
+    $handle = [IO.File]::OpenRead($package)
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try { $digest = [BitConverter]::ToString($sha.ComputeHash($handle)).Replace('-','') }
+    finally { $sha.Dispose() }
+    if ($digest -ne $env:VELOCITY_DIGEST) { throw 'Package changed' }
     $null = New-Item -ItemType Directory -Path $backup
     $files = [ordered]@{}
     if ($env:VELOCITY_INSTALLED -eq 'yes') {
@@ -50,6 +54,7 @@ try {
     }
     throw 'Startup timed out'
 } catch {
+    [Console]::Error.WriteLine($_.Exception.Message)
     if ($child -and !$child.HasExited) {
         $null = $child.CloseMainWindow()
         if (!$child.WaitForExit(15000)) { exit 2 }
@@ -64,4 +69,5 @@ try {
     exit 1
 } finally {
     if ($lock) { $lock.Dispose() }
+    if ($handle) { $handle.Dispose() }
 }
