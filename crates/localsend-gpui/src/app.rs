@@ -422,9 +422,7 @@ impl AppModel {
         cx.notify();
         let result = updater::check();
         cx.spawn(async move |this, cx| {
-            let result = result
-                .await
-                .unwrap_or_else(|error| Err(error.to_string()));
+            let result = result.await.unwrap_or_else(|error| Err(error.to_string()));
             let _ = this.update(cx, |model, cx| {
                 let manual = std::mem::take(&mut model.ui.update_manual);
                 model.ui.update = match result {
@@ -1145,9 +1143,10 @@ impl AppModel {
             ServerStatus::Running { port } if port == address.port
         );
         let own_host = address.host == "localhost"
-            || address.host.parse::<IpAddr>().is_ok_and(|ip| {
-                ip.is_loopback() || snapshot.local_ips.iter().any(|own| *own == ip)
-            });
+            || address
+                .host
+                .parse::<IpAddr>()
+                .is_ok_and(|ip| ip.is_loopback() || snapshot.local_ips.contains(&ip));
         if own_port && own_host {
             let text = tr(self.lang(), "app.ownDevice");
             self.ui.probe = Some(Probe::Failed(text.to_string()));

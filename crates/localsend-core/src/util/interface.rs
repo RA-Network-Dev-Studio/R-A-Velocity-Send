@@ -90,6 +90,7 @@ pub(crate) struct LocalInterfaceV6 {
 
 /// The local network interfaces that multicast sockets can be bound to.
 pub(crate) struct LocalInterfaces {
+    pub(crate) addresses: Vec<IpAddr>,
     /// One entry per IPv4 address of an interface.
     pub(crate) v4: Vec<LocalInterfaceV4>,
 
@@ -130,6 +131,7 @@ pub(crate) fn local_interfaces(filter: &InterfaceFilter) -> std::io::Result<Loca
     }
 
     let mut result = LocalInterfaces {
+        addresses: Vec::new(),
         v4: Vec::new(),
         v6: Vec::new(),
     };
@@ -143,6 +145,7 @@ pub(crate) fn local_interfaces(filter: &InterfaceFilter) -> std::io::Result<Loca
             continue;
         }
 
+        result.addresses.extend_from_slice(&entry.addresses);
         let mut has_v6 = false;
         for address in &entry.addresses {
             match address {

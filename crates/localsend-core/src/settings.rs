@@ -114,6 +114,9 @@ pub struct Settings {
     /// `None` means the system download directory.
     pub destination: Option<PathBuf>,
     pub save_to_history: bool,
+    pub mask_ip_addresses: bool,
+    pub reduce_motion: Option<bool>,
+    pub last_new_year: Option<i16>,
     pub quick_save: QuickSave,
     pub receive_pin: Option<String>,
     pub auto_finish: bool,
@@ -161,6 +164,9 @@ impl Default for Settings {
             discovery_timeout_ms: DEFAULT_DISCOVERY_TIMEOUT_MS,
             destination: None,
             save_to_history: true,
+            mask_ip_addresses: true,
+            reduce_motion: None,
+            last_new_year: None,
             quick_save: QuickSave::default(),
             receive_pin: None,
             auto_finish: false,
@@ -339,4 +345,16 @@ mod tests {
             Err(SettingsError::NotMulticast(_))
         ));
     }
+}
+
+#[test]
+fn privacy_migration() {
+    assert!(Settings::default().mask_ip_addresses);
+    let mut old: Settings =
+        serde_json::from_str(r#"{"alias":"Work","save_to_history":false}"#).unwrap();
+    assert!(old.mask_ip_addresses && !old.save_to_history);
+    old.mask_ip_addresses = false;
+    let restored: Settings = serde_json::from_str(&serde_json::to_string(&old).unwrap()).unwrap();
+    assert!(!restored.mask_ip_addresses && !restored.save_to_history);
+    assert_eq!(restored.alias, "Work");
 }

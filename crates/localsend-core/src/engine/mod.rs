@@ -50,8 +50,8 @@ pub struct Snapshot {
     pub favorites: Favorites,
     pub history: History,
     pub server: ServerStatus,
-    /// IPv4 addresses of the interfaces in use.
-    pub local_ips: Vec<std::net::Ipv4Addr>,
+    /// Display addresses of the interfaces in use.
+    pub local_ips: Vec<std::net::IpAddr>,
     pub devices: Vec<Device>,
     /// A refresh or subnet scan is still running.
     pub scanning: bool,
@@ -374,7 +374,9 @@ impl Engine {
         }
         new.save(&self.paths.data_dir).map_err(storage_error)?;
         self.snapshot.settings = new;
-        self.refresh_local_ips();
+        if discovery {
+            self.refresh_local_ips();
+        }
         if server {
             self.stop_server().await;
             self.start_server().await;

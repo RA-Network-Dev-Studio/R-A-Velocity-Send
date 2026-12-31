@@ -132,7 +132,8 @@ fn beacon(state: &AppModel, snapshot: &Snapshot, model: &Entity<AppModel>, theme
         tr(lang, "app.notReceiving")
     };
     let alias = settings.alias.clone();
-    let addresses = if snapshot.local_ips.is_empty() {
+    let available = !snapshot.local_ips.is_empty();
+    let addresses = if !available {
         tr(lang, "app.noNetwork").to_string()
     } else {
         snapshot
@@ -141,6 +142,16 @@ fn beacon(state: &AppModel, snapshot: &Snapshot, model: &Entity<AppModel>, theme
             .map(ToString::to_string)
             .collect::<Vec<_>>()
             .join(", ")
+    };
+    let displayed = if available && settings.mask_ip_addresses {
+        snapshot
+            .local_ips
+            .iter()
+            .map(|ip| mask_address(*ip))
+            .collect::<Vec<_>>()
+            .join(", ")
+    } else {
+        addresses.clone()
     };
     let port = match snapshot.server {
         ServerStatus::Running { port } => port,
@@ -156,6 +167,12 @@ fn beacon(state: &AppModel, snapshot: &Snapshot, model: &Entity<AppModel>, theme
                 what: Copied,
                 value: String| {
         let done = state.ui.copied == Some(what);
+        let enabled = what != Copied::Address || available;
+        let label = if done && what == Copied::Address {
+            tr(lang, "app.ipCopied")
+        } else {
+            label
+        };
         div()
             .id(id)
             .flex()
@@ -170,8 +187,10 @@ fn beacon(state: &AppModel, snapshot: &Snapshot, model: &Entity<AppModel>, theme
             .border_color(theme.border)
             .bg(theme.raised)
             .text_xs()
-            .cursor_pointer()
-            .hover(|style| style.border_color(theme.accent))
+            .when(enabled, |this| {
+                this.cursor_pointer()
+                    .hover(|style| style.border_color(theme.accent))
+            })
             .child(icon(glyph, 13., theme.accent))
             .child(div().text_color(theme.muted).child(label))
             .child(
@@ -187,7 +206,9 @@ fn beacon(state: &AppModel, snapshot: &Snapshot, model: &Entity<AppModel>, theme
                 if done { theme.success } else { theme.muted },
             ))
             .on_click(on_click(model, move |m, cx| {
-                m.copy(what, value.clone(), cx)
+                if enabled {
+                    m.copy(what, value.clone(), cx)
+                }
             }))
     };
 
@@ -252,7 +273,7 @@ fn beacon(state: &AppModel, snapshot: &Snapshot, model: &Entity<AppModel>, theme
                     "copy-address",
                     "wifi",
                     "IP",
-                    addresses.clone(),
+                    displayed,
                     Copied::Address,
                     addresses,
                 ))
@@ -499,4 +520,22 @@ fn message_card(
                 ),
         )
         .into_any_element()
+}
+
+fn mask_address(address: std::net::IpAddr) -> String {
+    match address {
+        std::net::IpAddr::V4(ip) => format!("{}.***.***.***", ip.octets()[0]),
+        std::net::IpAddr::V6(ip) => format!("{:x}:****:****:****", ip.segments()[0]),
+    }
+}
+
+#[test]
+fn hides_interface_identifiers() {
+    for (ip, display) in [
+        ("192.168.1.10", "192.***.***.***"),
+        ("fe80::12", "fe80:****:****:****"),
+        ("::ffff:192.0.2.1", "0:****:****:****"),
+    ] {
+        assert_eq!(mask_address(ip.parse().unwrap()), display);
+    }
 }
