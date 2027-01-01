@@ -184,7 +184,9 @@ fn shortcut_working_dir(data: &[u8]) -> Option<PathBuf> {
     let length = 2 * u16_at(at)?;
     let units: Vec<u16> = data
         .get(at.checked_add(2)?..at.checked_add(2 + length)?)?
-        .chunks_exact(2)
+        .as_chunks::<2>()
+        .0
+        .iter()
         .map(|pair| u16::from_le_bytes([pair[0], pair[1]]))
         .collect();
     let text = String::from_utf16(&units).ok()?;
@@ -245,8 +247,7 @@ mod windows {
     fn registry_text(name: &str) -> Option<String> {
         const HKEY_CURRENT_USER: isize = 0x8000_0001_u32 as i32 as isize;
         const RRF_RT_REG_SZ: u32 = 0x2;
-        let subkey =
-            wide(r"Software\Microsoft\Windows\CurrentVersion\Uninstall\RAVelocitySend");
+        let subkey = wide(r"Software\Microsoft\Windows\CurrentVersion\Uninstall\RAVelocitySend");
         let name = wide(name);
         let mut buffer = vec![0u16; 32 * 1024];
         let mut bytes = (buffer.len() * 2) as u32;
@@ -334,7 +335,10 @@ mod tests {
     #[test]
     fn an_uninstall_string_gives_its_folder() {
         let expected = Some(PathBuf::from("/apps/R&A Velocity Send"));
-        assert_eq!(uninstaller_dir("\"/apps/R&A Velocity Send/u.exe\""), expected);
+        assert_eq!(
+            uninstaller_dir("\"/apps/R&A Velocity Send/u.exe\""),
+            expected
+        );
         assert_eq!(uninstaller_dir("/apps/R&A Velocity Send/u.exe"), expected);
         assert_eq!(uninstaller_dir(""), None);
     }

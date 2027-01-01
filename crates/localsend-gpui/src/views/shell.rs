@@ -44,7 +44,10 @@ pub struct RootView {
     /// The session whose PIN field already took the focus.
     pin_session: Option<String>,
     inputs: Inputs,
-    settings: SettingsInputs,
+    settings: Option<SettingsInputs>,
+    indicator: Indicator,
+    celebration: Option<std::time::Instant>,
+    celebration_focus: FocusHandle,
 }
 
 impl RootView {
@@ -52,15 +55,20 @@ impl RootView {
         cx.observe(&model, |this: &mut Self, model, cx| {
             let lang = model.read(cx).lang();
             this.inputs.localize(lang, cx);
-            this.settings.sync(&model, cx);
+            if let Some(inputs) = &mut this.settings {
+                inputs.sync(&model, cx);
+            }
             cx.notify();
         })
         .detach();
         let inputs = Inputs::new(&model, cx);
-        let settings = SettingsInputs::new(&model, cx);
+        let settings = None;
         Self {
             inputs,
             settings,
+            indicator: Indicator::default(),
+            celebration: None,
+            celebration_focus: cx.focus_handle(),
             model,
             pin_focus: cx.focus_handle(),
             pin_session: None,
@@ -87,6 +95,9 @@ impl RootView {
 impl Render for RootView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.focus_pin(window, cx);
+        if self.settings.is_none() && self.model.read(cx).ui.tab == Tab::Settings {
+            self.settings = Some(SettingsInputs::new(&self.model, cx));
+        }
         let width = window.viewport_size().width;
         let narrow = width < px(NARROW);
         let wide = width >= px(WIDE);
@@ -143,13 +154,23 @@ impl Render for RootView {
             }
         };
 
+        let reduced = snapshot
+            .settings
+            .reduce_motion
+            .unwrap_or_else(|| !snapshot.settings.enable_animations || cx.reduce_motion());
+        let position = self.indicator.slide(model.ui.tab, reduced, window);
         let screen = match model.ui.tab {
-            Tab::Receive => receive::screen(model, snapshot, &self.model, wide, theme),
+            Tab::Receive => receive::screen(model, snapshot, &self.model, wide, reduced, theme),
             Tab::Send => send::screen(model, snapshot, &self.model, &self.inputs, wide, theme),
             Tab::History => history::screen(model, snapshot, &self.model, theme),
-            Tab::Settings => {
-                settings::screen(model, snapshot, &self.model, &self.settings, wide, theme)
-            }
+            Tab::Settings => settings::screen(
+                model,
+                snapshot,
+                &self.model,
+                self.settings.as_ref().expect("initialized for settings"),
+                cx,
+                theme,
+            ),
             Tab::Tailscale => {
                 tailscale::screen(model, snapshot, &self.model, &self.inputs, wide, theme)
             }
@@ -180,19 +201,58 @@ impl Render for RootView {
             UpdateStatus::Available(release)
                 if model.ui.update_dismissed.as_ref() != Some(&release.version) =>
             {
-                Some(update_banner(release, &self.model, lang, theme))
+                Some(update_banner(model, release, &self.model, lang, theme))
             }
             _ => None,
         };
-        let dialog = dialogs::current(model, snapshot, &self.model, &self.pin_focus, theme);
+        let mut dialog = dialogs::current(model, snapshot, &self.model, &self.pin_focus, theme);
+        if dialog.is_some() {
+            self.celebration = None;
+        } else if let Some(year) = model.ui.celebration.filter(|year| {
+            self.celebration.is_some()
+                || model.ui.preview
+                || snapshot.settings.last_new_year != Some(*year)
+        }) {
+            if self.celebration.is_none() {
+                let focus = self.celebration_focus.clone();
+                window.on_next_frame(move |window, cx| window.focus(&focus, cx));
+                if !model.ui.preview {
+                    let model = self.model.clone();
+                    window.on_next_frame(move |_, cx| {
+                        model.update(cx, |m, cx| {
+                            m.change_settings(|s| s.last_new_year = Some(year), cx)
+                        })
+                    });
+                }
+            }
+            let start = self.celebration.get_or_insert_with(std::time::Instant::now);
+            let t = if reduced {
+                2.
+            } else {
+                start.elapsed().as_secs_f32()
+            };
+            if t < dialogs::YEAR_DURATION && window.is_visible() {
+                window.request_animation_frame();
+            }
+            dialog = Some(dialogs::celebrate(
+                &self.model,
+                &self.celebration_focus,
+                theme,
+                lang,
+                year,
+                t,
+            ));
+        }
 
         let column = div()
             .w_full()
-            .max_w(px(if model.ui.tab == Tab::History {
-                760.
-            } else {
-                1100.
-            }))
+            .max_w(px(
+                if matches!(model.ui.tab, Tab::History | Tab::Settings) {
+                    760.
+                } else {
+                    1100.
+                },
+            ))
             .flex()
             .flex_col()
             .gap_3()
@@ -239,7 +299,17 @@ impl Render for RootView {
                     });
                 }
             })
-            .child(navigation(model.ui.tab, &self.model, narrow, lang, theme))
+            .child(navigation(
+                model.ui.tab,
+                &self.model,
+                narrow,
+                lang,
+                theme,
+                position,
+            ))
+            .when(model.ui.tab == Tab::Settings, |d| {
+                d.child(settings::categories(model, &self.model, theme))
+            })
             .child(content)
             .children(dialog)
     }
@@ -247,12 +317,12 @@ impl Render for RootView {
 
 /// The glowing strip that offers a newer release.
 fn update_banner(
+    state: &AppModel,
     release: &ReleaseInfo,
     model: &Entity<AppModel>,
     lang: Lang,
     theme: Theme,
 ) -> AnyElement {
-    let url = release.download_url().to_string();
     let title = trf(lang, "app.update.title", &[("version", &release.version)]);
     let mut tint = theme.accent;
     tint.a = 0.12;
@@ -283,15 +353,7 @@ fn update_banner(
                 .font_weight(FontWeight::SEMIBOLD)
                 .child(title),
         )
-        .child(
-            button(
-                "update-download",
-                tr(lang, "app.update.downloadUpdate"),
-                ButtonKind::Primary,
-                theme,
-            )
-            .on_click(move |_, _, cx| cx.open_url(&url)),
-        )
+        .child(settings::update_action(state, release, model, theme))
         .child(
             button(
                 "update-later",
@@ -326,14 +388,65 @@ fn status_pill(snapshot: &Snapshot, lang: Lang, theme: Theme) -> AnyElement {
         .into_any_element()
 }
 
-/// The floating glass toolbar with the four tabs.
+#[derive(Default)]
+struct Indicator {
+    from: f32,
+    to: f32,
+    start: Option<std::time::Instant>,
+}
+impl Indicator {
+    fn slide(&mut self, tab: Tab, reduced: bool, window: &Window) -> f32 {
+        let target = match tab {
+            Tab::Receive => 0.,
+            Tab::Send => 1.,
+            Tab::Tailscale => 2.,
+            Tab::History => 3.,
+            Tab::Settings => 4.,
+        };
+        let now = std::time::Instant::now();
+        let t = self
+            .start
+            .map_or(1., |start| ((now - start).as_secs_f32() / 0.19).min(1.));
+        let current = self.to + (self.from - self.to) * (1. - t).powi(3);
+        if reduced {
+            self.start = None;
+            self.to = target;
+            return target;
+        }
+        if target != self.to {
+            self.from = current;
+            self.to = target;
+            self.start = Some(now);
+        }
+        if t < 1. || current != target {
+            window.request_animation_frame();
+        }
+        current
+    }
+}
+struct Tip(&'static str, Theme);
+impl Render for Tip {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        capsule(self.1).child(self.0)
+    }
+}
+
 fn navigation(
     current: Tab,
     model: &Entity<AppModel>,
     narrow: bool,
     lang: Lang,
     theme: Theme,
+    position: f32,
 ) -> AnyElement {
+    let tab_width = if narrow { 44. } else { 128. };
+    let mut tint = theme.accent;
+    tint.a = 0.13;
+    let offset = if lang.is_rtl() {
+        4. - position
+    } else {
+        position
+    };
     let tabs = [
         (Tab::Receive, "tab-receive", "download", "receiveTab.title"),
         (Tab::Send, "tab-send", "send", "sendTab.title"),
@@ -363,8 +476,7 @@ fn navigation(
         } else {
             theme.secondary
         };
-        let mut tint = theme.accent;
-        tint.a = 0.13;
+
         div()
             .id(id)
             .debug_selector(move || id.to_string())
@@ -372,20 +484,25 @@ fn navigation(
             .items_center()
             .gap_2()
             .mirror(lang.is_rtl())
-            .px_4()
-            .py_2()
+            .w(px(tab_width))
+            .h(px(38.))
+            .justify_center()
+            .role(gpui::Role::Tab)
+            .aria_label(tr(lang, label))
+            .aria_selected(selected)
             .rounded(px(12.))
             .border_1()
             .border_color(gpui::transparent_black())
-            .font_family(FONT_DISPLAY)
+            .font_family(ra_velocity_ui::FONT_BODY)
             .text_sm()
-            .font_weight(FontWeight::SEMIBOLD)
+            .font_weight(FontWeight::MEDIUM)
             .text_color(color)
             .cursor_pointer()
-            .when(selected, |this| this.bg(tint).border_color(theme.border))
             .when(!selected, |this| this.hover(|style| style.bg(theme.raised)))
             .child(icon(glyph, 15., color))
-            .when(!narrow, |this| this.child(tr(lang, label)))
+            .when(!narrow, |this| {
+                this.child(div().min_w_0().truncate().child(tr(lang, label)))
+            })
             .on_click(on_click(model, move |m, cx| m.show_tab(tab, cx)))
     });
 
@@ -394,7 +511,24 @@ fn navigation(
     } else {
         ThemeMode::Dark
     };
+    let hint = tr(
+        lang,
+        if theme.dark {
+            "app.lightMode"
+        } else {
+            "app.darkMode"
+        },
+    );
     let toggle = button("theme", "", ButtonKind::Secondary, theme)
+        .size(px(38.))
+        .p_0()
+        .gap_0()
+        .role(gpui::Role::Button)
+        .aria_label(hint)
+        .focusable()
+        .tab_stop(true)
+        .focus(|s| s.border_color(theme.accent))
+        .tooltip(move |_, cx| cx.new(|_| Tip(hint, theme)).into())
         .child(icon(
             if theme.dark { "sun" } else { "moon" },
             15.,
@@ -415,6 +549,7 @@ fn navigation(
                 .gap_1()
                 .mirror(lang.is_rtl())
                 .p_1()
+                .px_2()
                 .rounded(px(18.))
                 .border_1()
                 .border_color(theme.rim)
@@ -428,7 +563,26 @@ fn navigation(
                         gpui::black().opacity(if theme.dark { 0.18 } else { 0.08 }),
                     ),
                 ])
-                .children(tabs)
+                .child(
+                    div()
+                        .relative()
+                        .flex()
+                        .gap(px(4.))
+                        .mirror(lang.is_rtl())
+                        .child(
+                            div()
+                                .absolute()
+                                .top_0()
+                                .left(px(offset * (tab_width + 4.)))
+                                .w(px(tab_width))
+                                .h(px(38.))
+                                .rounded(px(12.))
+                                .bg(tint)
+                                .border_1()
+                                .border_color(theme.border),
+                        )
+                        .children(tabs),
+                )
                 .child(div().w(px(1.)).h(px(20.)).mx_1().bg(theme.border))
                 .child(toggle),
         )

@@ -59,8 +59,8 @@ impl Engine {
 
     pub(super) fn refresh_local_ips(&mut self) {
         // Keeps the last answer if the interfaces cannot be listed.
-        if let Ok(addresses) = local_interface_addresses(&self.interface_filter()) {
-            self.snapshot.local_ips = addresses;
+        if let Ok(interfaces) = crate::util::interface::local_interfaces(&self.interface_filter()) {
+            self.snapshot.local_ips = interfaces.addresses;
         }
     }
 

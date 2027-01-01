@@ -349,12 +349,15 @@ pub fn run(
     mut instance: Option<Instance>,
     mut external: mpsc::UnboundedReceiver<IpcAction>,
 ) {
+    // Overlap listener binding and identity loading with graphics initialization.
+    // The process has already claimed the single-instance lock here.
+    let engine = backend.start_engine();
     gpui_platform::application()
         .with_assets(ra_velocity_ui::Assets)
         .with_quit_mode(QuitMode::Explicit)
         .run(move |cx: &mut App| {
             views::bind_keys(cx);
-            let model: Entity<AppModel> = cx.new(|cx| AppModel::new(backend.start_engine(), cx));
+            let model: Entity<AppModel> = cx.new(|cx| AppModel::new(engine, cx));
             let desktop = Rc::new(Desktop {
                 model: model.clone(),
                 window: Cell::new(None),

@@ -144,13 +144,13 @@ impl Wizard {
     }
 
     fn finish(&mut self, _: &ClickEvent, _: &mut Window, cx: &mut Context<Self>) {
-        if self.launch {
-            if let Err(error) = install::launch(&self.dir) {
-                self.error = Some(format!("Cannot launch the app: {error}"));
-                self.launch = false;
-                cx.notify();
-                return;
-            }
+        if self.launch
+            && let Err(error) = install::launch(&self.dir)
+        {
+            self.error = Some(format!("Cannot launch the app: {error}"));
+            self.launch = false;
+            cx.notify();
+            return;
         }
         cx.quit();
     }
@@ -466,6 +466,22 @@ impl Render for Wizard {
 }
 
 fn main() {
+    if std::env::args_os()
+        .nth(1)
+        .is_some_and(|a| a == "--stage-verified-update")
+    {
+        let stage = || -> io::Result<()> {
+            let exe = std::env::current_exe()?;
+            let dir = exe
+                .parent()
+                .ok_or_else(|| io::Error::other("No staging directory"))?
+                .join("payload");
+            std::fs::create_dir(&dir)?;
+            install::extract(&dir, APP, UNINSTALLER, ICON)
+        };
+        std::process::exit(i32::from(stage().is_err()));
+    }
+
     let Some(dir) = install::default_dir() else {
         eprintln!("No home directory.");
         std::process::exit(1);

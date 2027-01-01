@@ -425,3 +425,168 @@ fn type_pin(
     }
     cx.notify();
 }
+
+pub fn celebrate(
+    model: &Entity<AppModel>,
+    focus: &FocusHandle,
+    theme: Theme,
+    lang: crate::i18n::Lang,
+    year: i16,
+    t: f32,
+) -> AnyElement {
+    let phase = |start: f32, length: f32| ((t - start) / length).clamp(0., 1.);
+
+    let ease = |p: f32| 1. - (1. - p).powi(3);
+    let enter = ease(phase(0., 0.24));
+    let reveal = ease(phase(0.38, 0.46));
+    let sweep = phase(0.14, 0.57);
+    // The zero-width anchor is at the logo's center regardless of card width or direction.
+    let sparks = [-1., 1.].into_iter().flat_map(|side| {
+        (0..13).map(move |i| {
+            let p = phase(0.43 + (i % 3) as f32 * 0.053, 1.06);
+            let angle = (i as f32 - 6.) * 0.116;
+            let radius = 36. + (104. + (i * 17 % 45) as f32) * ease(p);
+            let size = if i % 3 == 0 { 6. } else { 3. };
+            div()
+                .absolute()
+                .left(px(side * radius * angle.cos() - size / 2.))
+                .top(px(radius * angle.sin() * 0.67 + 12. * p * p - size / 2.))
+                .size(px(size))
+                .rounded_full()
+                .bg([theme.accent, theme.accent2, theme.success][i % 3])
+                .opacity((p * 6.).min(1.) * (1. - p * p))
+        })
+    });
+    let mark = div()
+        .relative()
+        .size(px(112.))
+        .flex()
+        .items_center()
+        .justify_center()
+        .when((0.43..YEAR_DURATION).contains(&t), |d| {
+            d.child(div().relative().size(px(0.)).children(sparks))
+        })
+        .child(
+            div()
+                .absolute()
+                .inset_0()
+                .rounded(px(26.))
+                .overflow_hidden()
+                .child(ra_velocity_ui::logo(theme.dark, px(112.)))
+                .when(sweep > 0. && sweep < 1., |d| {
+                    d.child(
+                        div()
+                            .absolute()
+                            .top(px(-36.))
+                            .h(px(184.))
+                            .left(px(-96. + 304. * sweep))
+                            .w(px(92.))
+                            .flex()
+                            .children([false, true].map(|trail| {
+                                let clear = gpui::transparent_black();
+                                let bright = gpui::white().opacity(0.39);
+                                let (a, b) = if trail {
+                                    (bright, clear)
+                                } else {
+                                    (clear, bright)
+                                };
+                                div().w(px(46.)).h_full().bg(gpui::linear_gradient(
+                                    90.,
+                                    gpui::linear_color_stop(a, 0.),
+                                    gpui::linear_color_stop(b, 1.),
+                                ))
+                            })),
+                    )
+                }),
+        );
+    let greeting = tr(lang, "app.newYear");
+    // DirectWrite uses an LTR paragraph by default. Bind terminal
+    // punctuation to the RTL run so it stays at the visual end.
+    let greeting = if lang.is_rtl() {
+        format!("{greeting}\u{200f}")
+    } else {
+        greeting.to_owned()
+    };
+    let title = div()
+        .relative()
+        .top(px(14. * (1. - reveal)))
+        .opacity(reveal)
+        .w_full()
+        .text_center()
+        .font_family(ra_velocity_ui::FONT_DISPLAY)
+        .font_weight(FontWeight::BOLD)
+        .text_size(px(if greeting.chars().count() > 17 {
+            32.
+        } else {
+            36.
+        }))
+        .line_height(px(46.))
+        .text_color(theme.text)
+        .child(greeting);
+    let rule = || div().w(px(48.)).h(px(1.)).bg(theme.accent.opacity(0.48));
+    let date = div()
+        .flex()
+        .items_center()
+        .gap_4()
+        .opacity(ease(phase(0.61, 0.39)))
+        .child(rule())
+        .child(
+            div()
+                .text_size(px(22.))
+                .line_height(px(30.))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(theme.accent)
+                .child(year.to_string()),
+        )
+        .child(rule());
+    let close = div()
+        .id("dismiss-year")
+        .absolute()
+        .right(px(12.))
+        .top(px(12.))
+        .size(px(36.))
+        .rounded_full()
+        .flex()
+        .items_center()
+        .justify_center()
+        .role(gpui::Role::Button)
+        .aria_label(tr(lang, "app.dismiss"))
+        .cursor_pointer()
+        .hover(|s| s.bg(theme.raised))
+        .child(ra_velocity_ui::icon("x", 18., theme.secondary))
+        .on_click(on_click(model, |m, cx| {
+            m.ui.celebration = None;
+            cx.notify();
+        }));
+    let panel = card(theme)
+        .relative()
+        .top(px(18. * (1. - enter)))
+        .opacity(enter)
+        .overflow_hidden()
+        .items_center()
+        .py(px(42.))
+        .gap_0()
+        .bg(theme.sheet)
+        .id("new-year")
+        .track_focus(focus)
+        .on_key_down({
+            let model = model.clone();
+            move |event, _, cx| {
+                if event.keystroke.key == "escape" {
+                    model.update(cx, |m, cx| {
+                        m.ui.celebration = None;
+                        cx.notify();
+                    });
+                    cx.stop_propagation();
+                }
+            }
+        })
+        .child(mark)
+        .child(div().h(px(24.)))
+        .child(title)
+        .child(div().h(px(12.)))
+        .child(date)
+        .child(close);
+    backdrop(panel.into_any_element(), theme)
+}
+pub const YEAR_DURATION: f32 = 1.60;

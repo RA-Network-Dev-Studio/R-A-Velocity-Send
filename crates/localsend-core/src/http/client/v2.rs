@@ -146,6 +146,10 @@ impl LsHttpClientV2 {
     /// * 409 - Blocked by another session
     /// * 429 - Too many requests
     /// * 500 - Unknown error
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "retain the public wire client API"
+    )]
     pub async fn prepare_upload(
         &self,
         protocol: ProtocolType,
@@ -237,6 +241,10 @@ impl LsHttpClientV2 {
     /// * 409 - Blocked by another session
     /// * 422 - Checksum mismatch
     /// * 500 - Unknown error
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "retain the public wire client API"
+    )]
     pub async fn upload(
         &self,
         protocol: ProtocolType,

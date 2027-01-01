@@ -3800,7 +3800,7 @@ checksum = "02b614978e47ce529faee66579f2b2fe19c94aa96d910a6a9a8043b2b02d8175"
 
 [[package]]
 name = "localsend-core"
-version = "2.2.1"
+version = "2.3.0"
 dependencies = [
  "anyhow",
  "base64 0.23.0",
@@ -3845,9 +3845,10 @@ dependencies = [
 
 [[package]]
 name = "localsend-gpui"
-version = "2.2.1"
+version = "2.3.0"
 dependencies = [
  "anyhow",
+ "ed25519-dalek",
  "gpui",
  "gpui_platform",
  "jiff",
@@ -3857,8 +3858,11 @@ dependencies = [
  "ra-velocity-ui",
  "reqwest",
  "rustls",
+ "semver",
  "serde",
  "serde_json",
+ "sha2 0.11.0",
+ "tempfile",
  "tokio",
  "tracing",
  "tracing-subscriber",
@@ -5428,7 +5432,7 @@ checksum = "f8dcc9c7d52a811697d2151c701e0d08956f92b0e24136cf4cf27b57a6a0d9bf"
 
 [[package]]
 name = "ra-velocity-installer"
-version = "2.2.1"
+version = "2.3.0"
 dependencies = [
  "gpui",
  "gpui_platform",
@@ -5439,7 +5443,7 @@ dependencies = [
 
 [[package]]
 name = "ra-velocity-ui"
-version = "2.2.1"
+version = "2.3.0"
 dependencies = [
  "gpui",
  "localsend-core",
@@ -5447,7 +5451,7 @@ dependencies = [
 
 [[package]]
 name = "ra-velocity-uninstall"
-version = "2.2.1"
+version = "2.3.0"
 dependencies = [
  "dirs",
  "gpui",

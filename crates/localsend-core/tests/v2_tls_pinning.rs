@@ -47,7 +47,7 @@ struct TestServer {
     /// The claimed fingerprint of every `Register` event.
     registers: Arc<Mutex<Vec<String>>>,
     /// Uploaded file contents, mapped by file ID.
-    received: Arc<Mutex<Vec<(String, Vec<u8>)>>>,
+    received: ReceivedFiles,
     _stop_tx: oneshot::Sender<()>,
 }
 
@@ -63,7 +63,7 @@ async fn start_tls_server_with_web(identity: &Identity, web: WebConfig) -> TestS
     let prepare_uploads: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
     let sender_fingerprints: Arc<Mutex<Vec<Option<String>>>> = Arc::new(Mutex::new(Vec::new()));
     let registers: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
-    let received: Arc<Mutex<Vec<(String, Vec<u8>)>>> = Arc::new(Mutex::new(Vec::new()));
+    let received: ReceivedFiles = Arc::new(Mutex::new(Vec::new()));
 
     let (event_tx, mut event_rx) = mpsc::channel::<ServerEventV2>(16);
 
@@ -572,3 +572,5 @@ async fn test_prepare_upload_rejected_when_claim_disagrees_with_cert() {
         .await
         .expect("a lowercase claim of the own fingerprint should be accepted");
 }
+
+type ReceivedFiles = Arc<Mutex<Vec<(String, Vec<u8>)>>>;

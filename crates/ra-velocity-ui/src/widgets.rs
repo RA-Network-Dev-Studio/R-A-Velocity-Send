@@ -11,7 +11,12 @@ use std::sync::{Arc, LazyLock};
 use std::time::Duration;
 
 pub const FONT_DISPLAY: &str = "Plus Jakarta Sans";
-pub const FONT_BODY: &str = "DM Sans";
+// DirectWrite exposes the optical size in the bundled family name.
+pub const FONT_BODY: &str = if cfg!(windows) {
+    "DM Sans 14pt"
+} else {
+    "DM Sans"
+};
 pub const FONT_MONO: &str = "JetBrains Mono";
 
 macro_rules! fonts {
@@ -242,7 +247,9 @@ pub fn button(
         .rounded(px(14.))
         .border_1()
         .text_sm()
-        .font_weight(FontWeight::BOLD)
+        .font_family(FONT_BODY)
+        .min_h(px(38.))
+        .font_weight(FontWeight::MEDIUM)
         .cursor_pointer()
         .hover(|style| style.opacity(0.86))
         .active(|style| style.opacity(0.7));
@@ -257,6 +264,7 @@ pub fn button(
             .text_color(theme.on_accent)
             .shadow(vec![shadow(10., 24., -8., alpha(theme.accent, 0.55))]),
         ButtonKind::Secondary => base
+            .font_weight(FontWeight::NORMAL)
             .border_color(theme.border)
             .bg(theme.raised)
             .text_color(theme.text)
@@ -271,7 +279,8 @@ pub fn button(
             .text_color(white())
             .shadow(vec![shadow(10., 24., -8., rgba(0xe11d487a).into())]),
     };
-    base.child(label.into())
+    let label = label.into();
+    base.when(!label.is_empty(), |b| b.child(label))
 }
 
 /// The one action a screen asks for: a large primary button with a halo.

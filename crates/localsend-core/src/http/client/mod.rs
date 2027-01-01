@@ -115,6 +115,10 @@ impl LsHttpClient {
         }
     }
 
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "retain the public wire client API"
+    )]
     pub async fn prepare_upload(
         &self,
         protocol: model::discovery::ProtocolType,
@@ -140,6 +144,10 @@ impl LsHttpClient {
         }
     }
 
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "retain the public wire client API"
+    )]
     pub async fn upload(
         &self,
         protocol: model::discovery::ProtocolType,

@@ -26,6 +26,7 @@ pub fn screen(
     snapshot: &Snapshot,
     model: &Entity<AppModel>,
     wide: bool,
+    reduced: bool,
     theme: Theme,
 ) -> AnyElement {
     let lang = state.lang();
@@ -67,12 +68,15 @@ pub fn screen(
         .gap_4()
         .when(!wide, |this| this.flex_col())
         .mirror(wide && lang.is_rtl())
-        .child(beacon(state, snapshot, model, theme).when(wide, |this| this.flex_1().min_w_0()))
+        .child(
+            beacon(state, snapshot, model, reduced, theme)
+                .when(wide, |this| this.flex_1().min_w_0()),
+        )
         .child(side.when(wide, |this| this.w(px(420.)).flex_none()))
         .into_any_element()
 }
 
-fn radar(running: bool, theme: Theme) -> Div {
+fn radar(running: bool, reduced: bool, theme: Theme) -> Div {
     let ring = |index: usize| {
         let mut color = if index == 2 {
             theme.accent2
@@ -87,9 +91,9 @@ fn radar(running: bool, theme: Theme) -> Div {
             .border_color(color)
             .with_animation(
                 ("radar", index),
-                Animation::new(Duration::from_millis(4400)).repeat(),
+                Animation::new(Duration::from_millis(if reduced { 1 } else { 1600 })),
                 move |this, t| {
-                    let t = (t + index as f32 / 3.) % 1.;
+                    let t = (if reduced { 1. } else { t }) * 0.12 + index as f32 / 3.;
                     let side = 160. + (RADAR - 160.) * (1. - (1. - t).powi(3));
                     this.size(px(side))
                         .top(px((RADAR - side) / 2.))
@@ -122,7 +126,13 @@ fn radar(running: bool, theme: Theme) -> Div {
         )
 }
 
-fn beacon(state: &AppModel, snapshot: &Snapshot, model: &Entity<AppModel>, theme: Theme) -> Div {
+fn beacon(
+    state: &AppModel,
+    snapshot: &Snapshot,
+    model: &Entity<AppModel>,
+    reduced: bool,
+    theme: Theme,
+) -> Div {
     let lang = state.lang();
     let settings = &snapshot.settings;
     let running = matches!(snapshot.server, ServerStatus::Running { .. });
@@ -132,7 +142,8 @@ fn beacon(state: &AppModel, snapshot: &Snapshot, model: &Entity<AppModel>, theme
         tr(lang, "app.notReceiving")
     };
     let alias = settings.alias.clone();
-    let addresses = if snapshot.local_ips.is_empty() {
+    let available = !snapshot.local_ips.is_empty();
+    let addresses = if !available {
         tr(lang, "app.noNetwork").to_string()
     } else {
         snapshot
@@ -141,6 +152,16 @@ fn beacon(state: &AppModel, snapshot: &Snapshot, model: &Entity<AppModel>, theme
             .map(ToString::to_string)
             .collect::<Vec<_>>()
             .join(", ")
+    };
+    let displayed = if available && settings.mask_ip_addresses {
+        snapshot
+            .local_ips
+            .iter()
+            .map(|ip| mask_address(*ip))
+            .collect::<Vec<_>>()
+            .join(", ")
+    } else {
+        addresses.clone()
     };
     let port = match snapshot.server {
         ServerStatus::Running { port } => port,
@@ -156,8 +177,15 @@ fn beacon(state: &AppModel, snapshot: &Snapshot, model: &Entity<AppModel>, theme
                 what: Copied,
                 value: String| {
         let done = state.ui.copied == Some(what);
+        let enabled = what != Copied::Address || available;
+        let label = if done && what == Copied::Address {
+            tr(lang, "app.ipCopied")
+        } else {
+            label
+        };
         div()
             .id(id)
+            .debug_selector(move || id.to_string())
             .flex()
             .items_center()
             .gap_2()
@@ -170,8 +198,10 @@ fn beacon(state: &AppModel, snapshot: &Snapshot, model: &Entity<AppModel>, theme
             .border_color(theme.border)
             .bg(theme.raised)
             .text_xs()
-            .cursor_pointer()
-            .hover(|style| style.border_color(theme.accent))
+            .when(enabled, |this| {
+                this.cursor_pointer()
+                    .hover(|style| style.border_color(theme.accent))
+            })
             .child(icon(glyph, 13., theme.accent))
             .child(div().text_color(theme.muted).child(label))
             .child(
@@ -187,7 +217,9 @@ fn beacon(state: &AppModel, snapshot: &Snapshot, model: &Entity<AppModel>, theme
                 if done { theme.success } else { theme.muted },
             ))
             .on_click(on_click(model, move |m, cx| {
-                m.copy(what, value.clone(), cx)
+                if enabled {
+                    m.copy(what, value.clone(), cx)
+                }
             }))
     };
 
@@ -196,7 +228,7 @@ fn beacon(state: &AppModel, snapshot: &Snapshot, model: &Entity<AppModel>, theme
         .items_center()
         .py_6()
         .gap_2()
-        .child(radar(running, theme))
+        .child(radar(running, reduced, theme))
         .child(
             div()
                 .flex()
@@ -252,7 +284,7 @@ fn beacon(state: &AppModel, snapshot: &Snapshot, model: &Entity<AppModel>, theme
                     "copy-address",
                     "wifi",
                     "IP",
-                    addresses.clone(),
+                    displayed,
                     Copied::Address,
                     addresses,
                 ))
@@ -499,4 +531,22 @@ fn message_card(
                 ),
         )
         .into_any_element()
+}
+
+fn mask_address(address: std::net::IpAddr) -> String {
+    match address {
+        std::net::IpAddr::V4(ip) => format!("{}.***.***.***", ip.octets()[0]),
+        std::net::IpAddr::V6(ip) => format!("{:x}:****:****:****", ip.segments()[0]),
+    }
+}
+
+#[test]
+fn hides_interface_identifiers() {
+    for (ip, display) in [
+        ("192.168.1.10", "192.***.***.***"),
+        ("fe80::12", "fe80:****:****:****"),
+        ("::ffff:192.0.2.1", "0:****:****:****"),
+    ] {
+        assert_eq!(mask_address(ip.parse().unwrap()), display);
+    }
 }

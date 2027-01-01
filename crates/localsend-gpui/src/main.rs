@@ -25,6 +25,9 @@ fn main() -> anyhow::Result<()> {
         )
         .init();
 
+    if updater::recover_interrupted()? {
+        return Ok(());
+    }
     let cwd = std::env::current_dir().unwrap_or_default();
     let action = ipc::parse_args(std::env::args_os().skip(1), &cwd).unwrap_or_else(|error| {
         tracing::warn!("{error}");

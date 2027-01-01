@@ -145,11 +145,20 @@ pub struct Ui {
     /// An invalid value in a settings field, as a translation key.
     pub settings_error: Option<(SettingsSection, &'static str)>,
     pub languages_open: bool,
+    pub category: usize,
+    pub celebration: Option<i16>,
+    pub preview: bool,
+    pub pending_https: Option<bool>,
+    pub language_cursor: usize,
+    pub language_scroll: ScrollHandle,
     pub tailscale: TailscaleUi,
     /// Unknown until the tray has started or failed.
     pub tray_available: Option<bool>,
     pub pending: Vec<PendingSend>,
     pub update: UpdateStatus,
+    pub phase: Option<updater::Phase>,
+    cancel: Option<oneshot::Sender<()>>,
+    cancelling: bool,
     /// The version whose banner was closed with "Later".
     pub update_dismissed: Option<String>,
     /// The running check was asked for, so its failure is shown.
@@ -317,14 +326,24 @@ impl AppModel {
             {
                 return;
             }
+            let mut awaiting_startup = true;
             // Redraw on every state change until the engine or the view goes.
             loop {
                 let snapshot = state.borrow_and_update().clone();
                 let updated = this.update(cx, |model, cx| {
+                    if awaiting_startup && matches!(snapshot.server, ServerStatus::Running { .. }) {
+                        awaiting_startup = false;
+                        if updater::confirm_startup() {
+                            model.ui.update = UpdateStatus::Updated;
+                        }
+                    }
                     model.ui.check_probe(&snapshot);
                     model.connection = Connection::Ready(Box::new(snapshot));
                     model.deliver_tailscale_sends(cx);
                     model.deliver_pending_sends(cx);
+                    if matches!(model.ui.phase, Some(updater::Phase::Waiting(_))) {
+                        model.install_update(cx);
+                    }
                     cx.notify();
                 });
                 if updated.is_err() || state.changed().await.is_err() {
@@ -341,6 +360,21 @@ impl AppModel {
                     // Fails only if the engine has already stopped.
                     let _ = engine.send(Command::Shutdown).await;
                 }
+            }
+        })
+        .detach();
+
+        #[cfg(not(test))]
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(Duration::from_secs(2)).await;
+            let now = jiff::Zoned::now();
+            let preview = std::env::var_os("VELOCITY_PREVIEW_NEW_YEAR").is_some();
+            if preview || (now.month() == 1 && now.day() <= 3) {
+                let _ = this.update(cx, |model, cx| {
+                    model.ui.preview = preview;
+                    model.ui.celebration = Some(now.year());
+                    cx.notify();
+                });
             }
         })
         .detach();
@@ -407,24 +441,109 @@ impl AppModel {
         cx.notify();
     }
 
+    pub fn download(&mut self, cx: &mut Context<Self>) {
+        let UpdateStatus::Available(release) = &self.ui.update else {
+            return;
+        };
+        if self.ui.cancelling || self.ui.cancel.is_some() || release.package.is_none() {
+            return;
+        }
+        let (cancel, mut events) = updater::download(release.clone());
+        self.ui.cancel = Some(cancel);
+        self.ui.phase = Some(updater::Phase::Downloading(0));
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            while let Some(phase) = events.recv().await {
+                if this
+                    .update(cx, |m, cx| {
+                        if !m.ui.cancelling {
+                            m.ui.phase = Some(phase);
+                        }
+                        cx.notify();
+                    })
+                    .is_err()
+                {
+                    return;
+                }
+            }
+            let _ = this.update(cx, |m, cx| {
+                m.ui.cancel = None;
+                m.ui.cancelling = false;
+                if matches!(
+                    m.ui.phase,
+                    Some(updater::Phase::Downloading(_) | updater::Phase::Verifying)
+                ) {
+                    m.ui.phase = None;
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+    pub fn cancel_update(&mut self, cx: &mut Context<Self>) {
+        if let Some(cancel) = self.ui.cancel.take() {
+            let _ = cancel.send(());
+            self.ui.cancelling = true;
+        }
+        self.ui.phase = None;
+        cx.notify();
+    }
+    pub fn install_update(&mut self, cx: &mut Context<Self>) {
+        use updater::Phase;
+        let (Some(Phase::Ready(file) | Phase::Waiting(file)), UpdateStatus::Available(release)) =
+            (&self.ui.phase, &self.ui.update)
+        else {
+            return;
+        };
+        if !self.ui.starting.is_empty()
+            || self
+                .snapshot()
+                .is_none_or(|s| s.transfers.iter().any(|t| !t.state.is_finished()))
+        {
+            self.ui.phase = Some(Phase::Waiting(file.clone()));
+            cx.notify();
+            return;
+        }
+        match updater::restart(file, &release.version) {
+            Ok(()) => {
+                // Windows cannot remove a running executable. Keep the staged files for the worker.
+                if let Some(Phase::Ready(file) | Phase::Waiting(file)) = self.ui.phase.take()
+                    && let Ok(verified) = std::sync::Arc::try_unwrap(file)
+                {
+                    let _ = verified.folder.keep();
+                }
+                self.quit(cx);
+            }
+            Err(error) => {
+                self.ui.phase = Some(Phase::Error(error.to_string()));
+                cx.notify();
+            }
+        }
+    }
+
     /// A check the user asked for, which reports failures.
     pub fn check_for_updates(&mut self, cx: &mut Context<Self>) {
         // Also turns a silent check that is still running into a loud one.
+        if matches!(self.ui.phase, Some(updater::Phase::Error(_))) {
+            self.ui.phase = None;
+        }
         self.ui.update_manual = true;
         self.start_update_check(cx);
     }
 
     fn start_update_check(&mut self, cx: &mut Context<Self>) {
-        if self.ui.update == UpdateStatus::Checking {
+        if self.ui.cancelling
+            || self.ui.phase.is_some()
+            || self.ui.update == UpdateStatus::Checking
+            || (self.ui.update == UpdateStatus::Updated && !self.ui.update_manual)
+        {
             return;
         }
         let previous = std::mem::replace(&mut self.ui.update, UpdateStatus::Checking);
         cx.notify();
         let result = updater::check();
         cx.spawn(async move |this, cx| {
-            let result = result
-                .await
-                .unwrap_or_else(|error| Err(error.to_string()));
+            let result = result.await.unwrap_or_else(|error| Err(error.to_string()));
             let _ = this.update(cx, |model, cx| {
                 let manual = std::mem::take(&mut model.ui.update_manual);
                 model.ui.update = match result {
@@ -470,6 +589,8 @@ impl AppModel {
 
     pub fn toggle_languages(&mut self, cx: &mut Context<Self>) {
         self.ui.languages_open = !self.ui.languages_open;
+        self.ui.language_cursor = 0;
+        self.ui.language_scroll.set_offset(Default::default());
         cx.notify();
     }
 
@@ -557,6 +678,8 @@ impl AppModel {
 
     pub fn show_tab(&mut self, tab: Tab, cx: &mut Context<Self>) {
         self.ui.tab = tab;
+        self.ui.languages_open = false;
+        self.ui.scroll.set_offset(Default::default());
         self.ui.settings_error = None;
         self.ui.confirm_clear = false;
         if tab == Tab::Tailscale {
@@ -1145,9 +1268,10 @@ impl AppModel {
             ServerStatus::Running { port } if port == address.port
         );
         let own_host = address.host == "localhost"
-            || address.host.parse::<IpAddr>().is_ok_and(|ip| {
-                ip.is_loopback() || snapshot.local_ips.iter().any(|own| *own == ip)
-            });
+            || address
+                .host
+                .parse::<IpAddr>()
+                .is_ok_and(|ip| ip.is_loopback() || snapshot.local_ips.contains(&ip));
         if own_port && own_host {
             let text = tr(self.lang(), "app.ownDevice");
             self.ui.probe = Some(Probe::Failed(text.to_string()));

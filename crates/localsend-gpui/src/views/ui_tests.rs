@@ -114,6 +114,7 @@ fn settings_choices_reach_the_engine(cx: &mut TestAppContext) {
     wait(cx, "the device type", |_| {
         snapshot(&engine).settings.device_type == DeviceKind::Server
     });
+    click(cx, "category-1");
     click(cx, "theme-dark");
     wait(cx, "the theme", |_| {
         snapshot(&engine).settings.theme == ThemeMode::Dark
@@ -222,6 +223,22 @@ fn drop_type_probe_favorite_and_send_with_a_pin(cx: &mut TestAppContext) {
         })
     });
     cx.run_until_parked();
+    // The live PIN exchange must keep the updater from taking the lock.
+    use crate::updater::{Phase, ReleaseInfo, UpdateStatus, Verified};
+    model.update(cx, |m, cx| {
+        m.ui.update = UpdateStatus::Available(ReleaseInfo {
+            version: "99.0.0".into(),
+            html_url: String::new(),
+            package: None,
+        });
+        m.ui.phase = Some(Phase::Ready(std::sync::Arc::new(Verified {
+            folder: tempfile::tempdir().unwrap(),
+            name: "inert".into(),
+            digest: String::new(),
+        })));
+        m.install_update(cx);
+        assert!(matches!(m.ui.phase, Some(Phase::Waiting(_))));
+    });
     cx.simulate_input("2468");
     cx.simulate_keystrokes("enter");
     wait(cx, "the transfer", |_| {
@@ -229,6 +246,12 @@ fn drop_type_probe_favorite_and_send_with_a_pin(cx: &mut TestAppContext) {
             .transfers
             .first()
             .is_some_and(|t| t.state == TransferState::Completed)
+    });
+    wait(cx, "handoff to the disabled installer", |cx| {
+        model.read_with(
+            cx,
+            |m, _| matches!(&m.ui.phase,Some(Phase::Error(e)) if e=="Installation disabled"),
+        )
     });
     let downloads = temp.0.join("receiver/downloads");
     assert_eq!(std::fs::read(downloads.join("note.txt")).unwrap(), b"hi");
@@ -572,5 +595,58 @@ fn send_to_batches_a_selection_and_leaves_the_rest_of_the_queue(cx: &mut TestApp
     runtime.block_on(async {
         let _ = sender.send(Command::Shutdown).await;
         let _ = receiver.send(Command::Shutdown).await;
+    });
+}
+
+#[gpui::test]
+fn privacy_and_language_controls(cx: &mut TestAppContext) {
+    let runtime = Runtime::new().unwrap();
+    let temp = Temp(std::env::temp_dir().join(format!("velocity-privacy-{}", std::process::id())));
+    let engine = start(
+        &runtime,
+        temp.0.join("device"),
+        Settings {
+            locale: Some("en".into()),
+            ..Settings::default()
+        },
+    );
+    let (model, cx) = open(cx, engine.clone());
+    model.update(cx, |m, cx| {
+        let crate::app::Connection::Ready(snapshot) = &mut m.connection else {
+            panic!()
+        };
+        snapshot.local_ips = vec![
+            "192.0.2.10".parse().unwrap(),
+            "2001:db8::42".parse().unwrap(),
+        ];
+        cx.notify();
+    });
+    click(cx, "copy-address");
+    assert_eq!(
+        cx.read_from_clipboard().and_then(|i| i.text()).as_deref(),
+        Some("192.0.2.10, 2001:db8::42")
+    );
+    click(cx, "tab-settings");
+    click(cx, "category-4");
+    click(cx, "record-history");
+    wait(cx, "history preference", |_| {
+        !snapshot(&engine).settings.save_to_history
+    });
+    click(cx, "tab-receive");
+    click(cx, "tab-settings");
+    assert!(cx.debug_bounds("mask-ip").is_some());
+    click(cx, "category-1");
+    click(cx, "languages");
+    cx.simulate_input("עברית");
+    cx.simulate_keystrokes("enter");
+    wait(cx, "Hebrew selection", |_| {
+        snapshot(&engine).settings.locale.as_deref() == Some("he")
+    });
+    click(cx, "languages");
+    cx.simulate_keystrokes("down escape");
+    assert!(cx.debug_bounds("language-search").is_none());
+    assert_eq!(snapshot(&engine).settings.locale.as_deref(), Some("he"));
+    runtime.block_on(async {
+        let _ = engine.send(Command::Shutdown).await;
     });
 }

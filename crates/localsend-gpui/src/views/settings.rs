@@ -8,6 +8,7 @@ use crate::app::{AppModel, Copied};
 use crate::i18n::{LANGUAGES, Lang, tr, trf};
 use crate::theme::Theme;
 use crate::updater::{CURRENT_VERSION, UpdateStatus};
+use gpui::Focusable;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Div, Entity, FontWeight, SharedString, div,
     prelude::*,
@@ -59,6 +60,8 @@ pub struct SettingsInputs {
     block: Entity<TextInput>,
     /// What the fields were last filled from.
     seen: Option<Settings>,
+    search: Entity<TextInput>,
+    picker: gpui::FocusHandle,
 }
 
 impl SettingsInputs {
@@ -72,6 +75,8 @@ impl SettingsInputs {
             allow: field(),
             block: field(),
             seen: None,
+            search: field(),
+            picker: cx.focus_handle(),
         };
 
         cx.subscribe(&inputs.alias, {
@@ -101,6 +106,19 @@ impl SettingsInputs {
             .detach();
         }
 
+        cx.observe(&inputs.search, {
+            let model = model.clone();
+            move |_, _, cx| {
+                model.update(cx, |m, cx| {
+                    if m.ui.languages_open {
+                        m.ui.language_cursor = 0;
+                        m.ui.language_scroll.set_offset(Default::default());
+                        cx.notify();
+                    }
+                });
+            }
+        })
+        .detach();
         inputs.sync(model, cx);
         inputs
     }
@@ -113,6 +131,7 @@ impl SettingsInputs {
         let settings = state.snapshot().map(|s| s.settings.clone());
 
         let hints = [
+            (&self.search, "app.searchLanguage"),
             (&self.alias, "settingsTab.network.alias"),
             (&self.pin, "dialogs.pin.title"),
             (&self.port, "settingsTab.network.port"),
@@ -213,9 +232,13 @@ fn apply_network(fields: &[Entity<TextInput>; 4], model: &Entity<AppModel>, cx: 
         let (Some(port), Some(group)) = (port, group) else {
             return;
         };
+        let https = m.ui.pending_https.take();
         m.change_settings(
             |s| {
                 s.port = port;
+                if let Some(value) = https {
+                    s.https = value;
+                }
                 s.multicast_group = group;
                 // An untouched field keeps a value the text cannot express,
                 // such as a list that allows nothing.
@@ -302,66 +325,298 @@ pub fn screen(
     snapshot: &Snapshot,
     model: &Entity<AppModel>,
     inputs: &SettingsInputs,
-    wide: bool,
+    cx: &App,
     theme: Theme,
 ) -> AnyElement {
-    let column = || {
-        div()
-            .min_w_0()
+    let lang = state.lang();
+    let settings = &snapshot.settings;
+    let content = match state.ui.category {
+        1 => {
+            let themes = [
+                (
+                    ThemeMode::Light,
+                    "theme-light",
+                    "settingsTab.general.brightnessOptions.light",
+                ),
+                (
+                    ThemeMode::Dark,
+                    "theme-dark",
+                    "settingsTab.general.brightnessOptions.dark",
+                ),
+                (
+                    ThemeMode::System,
+                    "theme-system",
+                    "settingsTab.general.brightnessOptions.system",
+                ),
+            ]
+            .map(|(mode, id, key)| {
+                let selected = settings.theme == mode;
+                choice(id, tr(lang, key), selected, model, theme, move |s| {
+                    s.theme = mode
+                })
+            });
+
+            card(theme)
+                .child(heading(tr(lang, "app.appearance")))
+                .child(label(tr(lang, "settingsTab.general.brightness"), theme))
+                .child(row(lang.is_rtl()).children(themes))
+                .child(label(tr(lang, "settingsTab.general.language"), theme))
+                .child(
+                    div()
+                        .flex()
+                        .mirror(lang.is_rtl())
+                        .child(languages(state, settings, model, inputs, cx, theme)),
+                )
+                .child(label(tr(lang, "app.motion"), theme))
+                .child(
+                    row(lang.is_rtl()).children(
+                        [
+                            (
+                                "motion-system",
+                                "settingsTab.general.brightnessOptions.system",
+                                None,
+                            ),
+                            ("motion-on", "general.on", Some(true)),
+                            ("motion-off", "general.off", Some(false)),
+                        ]
+                        .map(|(id, key, mode)| {
+                            choice(
+                                id,
+                                tr(lang, key),
+                                settings.reduce_motion == mode,
+                                model,
+                                theme,
+                                move |s| {
+                                    s.reduce_motion = mode;
+                                    s.enable_animations = true;
+                                },
+                            )
+                        }),
+                    ),
+                )
+        }
+        2 => receiving(state, snapshot, model, inputs, theme),
+        3 => network(state, snapshot, model, inputs, theme),
+        4 => card(theme)
+            .child(heading(tr(lang, "app.privacy")))
+            .child(toggle(
+                "mask-ip",
+                tr(lang, "app.maskIp"),
+                settings.mask_ip_addresses,
+                lang.is_rtl(),
+                model,
+                theme,
+                |s| s.mask_ip_addresses = !s.mask_ip_addresses,
+            ))
+            .child(toggle(
+                "record-history",
+                tr(lang, "app.recordHistory"),
+                settings.save_to_history,
+                lang.is_rtl(),
+                model,
+                theme,
+                |s| s.save_to_history = !s.save_to_history,
+            ))
+            .child(
+                button(
+                    "privacy-history",
+                    tr(lang, "receiveHistoryPage.title"),
+                    ButtonKind::Secondary,
+                    theme,
+                )
+                .on_click(on_click(model, |m, cx| {
+                    m.show_tab(crate::app::Tab::History, cx)
+                })),
+            ),
+        5 => div()
             .flex()
             .flex_col()
             .gap_4()
-            .when(wide, |this| this.flex_1())
+            .child(updates(state, model, theme))
+            .child(danger_zone(model, lang.is_rtl(), theme)),
+        _ => general(state, snapshot, model, inputs, theme),
     };
+    div().w_full().child(content).into_any_element()
+}
+
+const CATEGORIES: [&str; 6] = [
+    "settingsTab.general.title",
+    "app.appearance",
+    "app.transfers",
+    "settingsTab.network.title",
+    "app.privacy",
+    "app.about",
+];
+fn select(m: &mut AppModel, index: usize, cx: &mut Context<AppModel>) {
+    m.ui.category = index;
+    m.ui.languages_open = false;
+    m.ui.settings_error = None;
+    m.ui.scroll.set_offset(Default::default());
+    cx.notify();
+}
+
+pub fn categories(state: &AppModel, model: &Entity<AppModel>, theme: Theme) -> AnyElement {
+    let lang = state.lang();
+    let rtl = lang.is_rtl();
+    let buttons = CATEGORIES.iter().enumerate().map(|(index, key)| {
+        let active = state.ui.category == index;
+        let label = tr(lang, key);
+        button(
+            ("category", index),
+            label,
+            if active {
+                ButtonKind::Primary
+            } else {
+                ButtonKind::Secondary
+            },
+            theme,
+        )
+        .debug_selector(move || format!("category-{index}"))
+        .px_3()
+        .text_xs()
+        .focusable()
+        .tab_stop(active)
+        .role(gpui::Role::Tab)
+        .aria_label(label)
+        .aria_selected(active)
+        .on_click(on_click(model, move |m, cx| select(m, index, cx)))
+    });
     div()
-        .w_full()
+        .id("categories")
+        .flex_none()
         .flex()
-        .gap_4()
-        .when(!wide, |this| this.flex_col())
-        .mirror(wide && state.lang().is_rtl())
-        .child(
-            column()
-                .child(general(state, snapshot, model, inputs, theme))
-                .child(updates(state, model, theme))
-                .child(receiving(state, snapshot, model, inputs, theme)),
-        )
-        .child(
-            column()
-                .child(network(state, snapshot, model, inputs, theme))
-                .child(danger_zone(model, state.lang().is_rtl(), theme)),
-        )
+        .justify_center()
+        .flex_wrap()
+        .mirror(rtl)
+        .px_2()
+        .pt_3()
+        .gap_1()
+        .children(buttons)
+        .on_key_down({
+            let model = model.clone();
+            move |event, _, cx| {
+                let step = match event.keystroke.key.as_str() {
+                    "left" => {
+                        if rtl {
+                            1
+                        } else {
+                            5
+                        }
+                    }
+                    "right" => {
+                        if rtl {
+                            5
+                        } else {
+                            1
+                        }
+                    }
+                    _ => return,
+                };
+                model.update(cx, |m, cx| select(m, (m.ui.category + step) % 6, cx));
+                cx.stop_propagation();
+            }
+        })
         .into_any_element()
+}
+
+pub fn update_action(
+    state: &AppModel,
+    release: &crate::updater::ReleaseInfo,
+    model: &Entity<AppModel>,
+    theme: Theme,
+) -> Div {
+    use crate::updater::Phase;
+    let lang = state.lang();
+    let url = release.html_url.clone();
+    let mut actions = row(lang.is_rtl());
+    let cancel = button(
+        "cancel-update",
+        tr(lang, "general.cancel"),
+        ButtonKind::Secondary,
+        theme,
+    )
+    .on_click(on_click(model, |m, cx| m.cancel_update(cx)));
+    match &state.ui.phase {
+        Some(Phase::Downloading(percent)) => {
+            actions = actions
+                .child(format!("{} {percent}%", tr(lang, "app.downloading")))
+                .child(cancel)
+        }
+        Some(Phase::Verifying) => actions = actions.child(tr(lang, "app.verifying")).child(cancel),
+        Some(Phase::Waiting(_)) => {
+            actions = actions.child(tr(lang, "app.waitTransfers")).child(cancel)
+        }
+        Some(Phase::Ready(_)) => {
+            actions = actions.child(
+                button(
+                    "install-update",
+                    tr(lang, "app.installRestart"),
+                    ButtonKind::Primary,
+                    theme,
+                )
+                .on_click(on_click(model, |m, cx| m.install_update(cx))),
+            )
+        }
+        phase => {
+            if let Some(Phase::Error(error)) = phase {
+                actions = actions.child(
+                    div()
+                        .text_xs()
+                        .text_color(theme.danger)
+                        .child(error.clone()),
+                );
+            }
+            if release.package.is_some() && crate::updater::publisher_configured() {
+                actions = actions.child(
+                    button(
+                        "download-update",
+                        tr(lang, "app.update.download"),
+                        ButtonKind::Primary,
+                        theme,
+                    )
+                    .on_click(on_click(model, |m, cx| m.download(cx))),
+                );
+            }
+        }
+    }
+    actions.child(
+        button(
+            "release-page",
+            tr(lang, "app.notes"),
+            ButtonKind::Secondary,
+            theme,
+        )
+        .on_click(move |_, _, cx| cx.open_url(&url)),
+    )
 }
 
 fn updates(state: &AppModel, model: &Entity<AppModel>, theme: Theme) -> Div {
     let lang = state.lang();
     let status = match &state.ui.update {
         UpdateStatus::Idle => None,
+        UpdateStatus::Updated => Some(note(tr(lang, "app.updated"), theme)),
         UpdateStatus::Checking => Some(note(tr(lang, "app.update.checking"), theme)),
         UpdateStatus::UpToDate => Some(note(tr(lang, "app.update.upToDate"), theme)),
-        UpdateStatus::Available(release) => Some(div().text_sm().text_color(theme.accent).child(
-            trf(lang, "app.update.available", &[("version", &release.version)]),
-        )),
+        UpdateStatus::Available(release) => {
+            Some(div().text_sm().text_color(theme.accent).child(trf(
+                lang,
+                "app.update.available",
+                &[("version", &release.version)],
+            )))
+        }
         UpdateStatus::Failed(error) => Some(div().text_xs().text_color(theme.danger).child(trf(
             lang,
             "app.update.failed",
             &[("error", error)],
         ))),
     };
-    let download = match &state.ui.update {
-        UpdateStatus::Available(release) => {
-            let url = release.download_url().to_string();
-            Some(
-                button(
-                    "update-settings-download",
-                    tr(lang, "app.update.download"),
-                    ButtonKind::Primary,
-                    theme,
-                )
-                .on_click(move |_, _, cx| cx.open_url(&url)),
-            )
-        }
-        _ => None,
+    let download = if let UpdateStatus::Available(release) = &state.ui.update {
+        update_action(state, release, model, theme)
+    } else {
+        row(lang.is_rtl()).child(
+            button("notes", tr(lang, "app.notes"), ButtonKind::Secondary, theme)
+                .on_click(|_, _, cx| cx.open_url(crate::updater::RELEASES)),
+        )
     };
     let check = button(
         "update-check",
@@ -379,7 +634,17 @@ fn updates(state: &AppModel, model: &Entity<AppModel>, theme: Theme) -> Div {
             &[("version", CURRENT_VERSION)],
         )))
         .children(status)
-        .child(row(lang.is_rtl()).child(check).children(download))
+        .child(row(lang.is_rtl()).child(check).child(download))
+        .child(
+            button(
+                "support",
+                tr(lang, "app.support"),
+                ButtonKind::Secondary,
+                theme,
+            )
+            .opacity(0.5)
+            .cursor_default(),
+        )
 }
 
 fn danger_zone(model: &Entity<AppModel>, rtl: bool, theme: Theme) -> Div {
@@ -477,30 +742,6 @@ fn general(
         })
     });
 
-    let themes = [
-        (
-            ThemeMode::Light,
-            "theme-light",
-            "settingsTab.general.brightnessOptions.light",
-        ),
-        (
-            ThemeMode::Dark,
-            "theme-dark",
-            "settingsTab.general.brightnessOptions.dark",
-        ),
-        (
-            ThemeMode::System,
-            "theme-system",
-            "settingsTab.general.brightnessOptions.system",
-        ),
-    ]
-    .map(|(mode, id, key)| {
-        let selected = settings.theme == mode;
-        choice(id, tr(lang, key), selected, model, theme, move |s| {
-            s.theme = mode
-        })
-    });
-
     card(theme)
         .child(heading(tr(lang, "settingsTab.general.title")))
         .child(label(tr(lang, "settingsTab.network.alias"), theme))
@@ -516,10 +757,6 @@ fn general(
         .children(error_line(state, Section::General, theme))
         .child(label(tr(lang, "settingsTab.network.deviceType"), theme))
         .child(row(lang.is_rtl()).children(kinds))
-        .child(label(tr(lang, "settingsTab.general.brightness"), theme))
-        .child(row(lang.is_rtl()).children(themes))
-        .child(label(tr(lang, "settingsTab.general.language"), theme))
-        .child(languages(state, settings, model, theme))
         .child(toggle(
             "minimize-to-tray",
             tr(lang, "settingsTab.general.minimizeToTray"),
@@ -545,63 +782,216 @@ fn general(
         })
 }
 
-fn languages(state: &AppModel, settings: &Settings, model: &Entity<AppModel>, theme: Theme) -> Div {
+fn flag(code: Option<&str>, theme: Theme) -> AnyElement {
+    macro_rules! flag_asset {
+        ($name:literal) => {{
+            static FLAG: std::sync::LazyLock<std::sync::Arc<gpui::Image>> =
+                std::sync::LazyLock::new(|| {
+                    std::sync::Arc::new(gpui::Image::from_bytes(
+                        gpui::ImageFormat::Svg,
+                        include_bytes!(concat!("../../../../assets/flags/", $name, ".svg"))
+                            .to_vec(),
+                    ))
+                });
+            FLAG.clone()
+        }};
+    }
+    let image = match code {
+        Some("en-IN") => flag_asset!("in"),
+        Some("pt-BR") => flag_asset!("br"),
+        Some("pt-PT") => flag_asset!("pt"),
+        Some("es-ES") => flag_asset!("es"),
+        Some("fil-PH") => flag_asset!("ph"),
+        Some("zh-CN") => flag_asset!("cn"),
+        Some("zh-HK") => flag_asset!("hk"),
+        Some("zh-TW") => flag_asset!("tw"),
+        _ => return icon("globe", 16., theme.secondary).into_any_element(),
+    };
+    gpui::img(image)
+        .w(gpui::px(20.))
+        .h(gpui::px(15.))
+        .into_any_element()
+}
+
+fn languages(
+    state: &AppModel,
+    settings: &Settings,
+    model: &Entity<AppModel>,
+    inputs: &SettingsInputs,
+    cx: &App,
+    theme: Theme,
+) -> Div {
     let lang = state.lang();
     let system = tr(lang, "settingsTab.general.languageOptions.system");
-    let current = match &settings.locale {
-        None => system,
-        Some(tag) => {
-            let chosen = Lang::from_tag(tag);
-            LANGUAGES
-                .iter()
-                .find(|(code, _)| Lang::from_tag(code) == chosen)
-                .map_or(system, |(_, name)| *name)
-        }
-    };
+    let selected = settings.locale.as_deref().map(Lang::from_tag);
+    let current = LANGUAGES
+        .iter()
+        .find(|(code, _)| Some(Lang::from_tag(code)) == selected)
+        .map_or(system, |(_, name)| *name);
     let open = state.ui.languages_open;
-    let picker = button(
-        "languages",
-        format!("{current} {}", if open { "▴" } else { "▾" }),
-        ButtonKind::Secondary,
-        theme,
-    )
-    .debug_selector(|| "languages".to_string())
-    .on_click(on_click(model, |m, cx| m.toggle_languages(cx)));
-
-    let list = open.then(|| {
-        let entry = |index: usize, code: Option<&'static str>, name: &'static str| {
-            let selected = settings.locale.as_deref() == code;
-            let kind = if selected {
-                ButtonKind::Primary
-            } else {
-                ButtonKind::Secondary
-            };
-            button(("language", index), name, kind, theme).on_click(on_click(
-                model,
-                move |m, cx| {
-                    m.toggle_languages(cx);
-                    m.change_settings(|s| s.locale = code.map(str::to_string), cx);
-                },
-            ))
-        };
-        let others = LANGUAGES
-            .iter()
-            .enumerate()
-            .map(|(i, &(code, name))| entry(i + 1, Some(code), name));
-        row(lang.is_rtl())
-            .child(entry(0, None, system))
-            .children(others)
-    });
-
-    div()
+    let focus = inputs.picker.clone();
+    let search = inputs.search.clone();
+    let picker = button("languages", current, ButtonKind::Secondary, theme)
+        .max_w(gpui::px(420.))
+        .w_full()
+        .debug_selector(|| "languages".to_string())
+        .track_focus(&focus)
+        .tab_stop(true)
+        .role(gpui::Role::ComboBox)
+        .aria_expanded(open)
+        .aria_label(current)
+        .on_key_down({
+            let model = model.clone();
+            let search = search.clone();
+            move |event, window, cx| {
+                if !open && matches!(event.keystroke.key.as_str(), "enter" | "down" | "space") {
+                    search.update(cx, |i, cx| i.clear(cx));
+                    model.update(cx, |m, cx| m.toggle_languages(cx));
+                    window.focus(&search.focus_handle(cx), cx);
+                    cx.stop_propagation();
+                    window.prevent_default();
+                }
+            }
+        })
+        .child(if open { "▴" } else { "▾" })
+        .on_click({
+            let model = model.clone();
+            let focus = focus.clone();
+            let search = search.clone();
+            move |_, window, cx| {
+                search.update(cx, |i, cx| i.clear(cx));
+                model.update(cx, |m, cx| m.toggle_languages(cx));
+                if open {
+                    window.focus(&focus, cx)
+                } else {
+                    window.focus(&search.focus_handle(cx), cx)
+                }
+            }
+        });
+    let base = div()
+        .max_w(gpui::px(420.))
+        .w_full()
         .flex()
         .flex_col()
         .gap_2()
-        .child(row(lang.is_rtl()).child(picker))
-        .when(open, |this| {
-            this.child(note(tr(lang, "app.languageList"), theme))
+        .child(picker);
+    if !open {
+        return base;
+    }
+    let query = search.read(cx).text().trim().to_lowercase();
+    let options = std::iter::once((None, system))
+        .chain(LANGUAGES.iter().map(|&(code, name)| (Some(code), name)))
+        .filter(|(code, name)| {
+            name.to_lowercase().contains(&query)
+                || code.is_some_and(|c| c.to_lowercase().contains(&query))
         })
-        .children(list)
+        .collect::<Vec<_>>();
+    let count = options.len();
+    let cursor = state.ui.language_cursor.min(count.saturating_sub(1));
+    let active = options.get(cursor).map(|x| x.0);
+    let choose = {
+        let model = model.clone();
+        move |choice: Option<Option<&'static str>>, window: &mut gpui::Window, cx: &mut App| {
+            model.update(cx, |m, cx| {
+                m.toggle_languages(cx);
+                if let Some(code) = choice {
+                    m.change_settings(|s| s.locale = code.map(str::to_owned), cx)
+                }
+            });
+            window.focus(&focus, cx);
+        }
+    };
+    let rows = options
+        .into_iter()
+        .enumerate()
+        .map(|(index, (code, name))| {
+            let chosen = selected == code.map(Lang::from_tag);
+            let choose = choose.clone();
+            div()
+                .id(("language", index))
+                .role(gpui::Role::ListBoxOption)
+                .aria_selected(chosen)
+                .aria_label(name)
+                .flex_none()
+                .flex()
+                .items_center()
+                .mirror(lang.is_rtl())
+                .gap_2()
+                .h(gpui::px(34.))
+                .px_3()
+                .rounded_md()
+                .cursor_pointer()
+                .when(index == cursor, |d| {
+                    d.bg(theme.raised).text_color(theme.accent)
+                })
+                .hover(|st| st.bg(theme.raised))
+                .child(flag(code, theme))
+                .child(div().flex_1().child(name))
+                .when(chosen, |d| d.child(icon("check", 14., theme.accent)))
+                .on_click(move |_, window, cx| choose(Some(code), window, cx))
+        });
+    let list = div()
+        .id("language-list")
+        .role(gpui::Role::ListBox)
+        .flex()
+        .flex_col()
+        .max_h(gpui::px(204.))
+        .overflow_y_scroll()
+        .track_scroll(&state.ui.language_scroll)
+        .children(rows)
+        .when(count == 0, |d| {
+            d.child(note(tr(lang, "app.noLanguages"), theme))
+        });
+    base.child(
+        div()
+            .flex()
+            .flex_col()
+            .gap_1()
+            .child(row(lang.is_rtl()).child(Field(search, "language-search", theme)))
+            .child(list)
+            .capture_action({
+                let choose = choose.clone();
+                move |_: &super::text_input::Enter, window, cx| {
+                    if active.is_some() {
+                        choose(active, window, cx)
+                    }
+                    cx.stop_propagation();
+                }
+            })
+            .capture_action({
+                let model = model.clone();
+                move |_: &super::text_input::Up, _, cx| move_cursor(&model, cursor, count, true, cx)
+            })
+            .capture_action({
+                let model = model.clone();
+                move |_: &super::text_input::Down, _, cx| {
+                    move_cursor(&model, cursor, count, false, cx)
+                }
+            })
+            .capture_key_down(move |event, window, cx| {
+                if event.keystroke.key == "escape" {
+                    choose(None, window, cx);
+                    cx.stop_propagation();
+                    window.prevent_default();
+                }
+            }),
+    )
+}
+
+fn move_cursor(model: &Entity<AppModel>, cursor: usize, count: usize, up: bool, cx: &mut App) {
+    if count > 0 {
+        model.update(cx, |m, cx| {
+            let next = if up {
+                (cursor + count - 1) % count
+            } else {
+                (cursor + 1) % count
+            };
+            m.ui.language_cursor = next;
+            m.ui.language_scroll.scroll_to_item(next);
+            cx.notify();
+        });
+    }
+    cx.stop_propagation();
 }
 
 fn receiving(
@@ -732,15 +1122,6 @@ fn receiving(
                 .children(remove_pin),
         )
         .child(toggle(
-            "https",
-            tr(lang, "settingsTab.network.encryption"),
-            settings.https,
-            lang.is_rtl(),
-            model,
-            theme,
-            |s| s.https = !s.https,
-        ))
-        .child(toggle(
             "keep-timestamps",
             tr(lang, "app.keepTimestamps"),
             settings.preserve_timestamps,
@@ -749,9 +1130,6 @@ fn receiving(
             theme,
             |s| s.preserve_timestamps = !s.preserve_timestamps,
         ))
-        .when(!settings.https, |this| {
-            this.child(warning(tr(lang, "app.httpsWarning"), theme))
-        })
 }
 
 fn network(
@@ -769,6 +1147,14 @@ fn network(
             .gap_1()
             .child(label(tr(lang, key), theme))
             .child(row(lang.is_rtl()).child(Field(input.clone(), name, theme)))
+            .when(
+                matches!(
+                    (name, state.ui.settings_error),
+                    ("port", Some((Section::Network, "app.badPort")))
+                        | ("group", Some((Section::Network, "app.badGroup")))
+                ),
+                |this| this.children(error_line(state, Section::Network, theme)),
+            )
     };
     let apply = button(
         "apply-network",
@@ -783,6 +1169,7 @@ fn network(
         let model = model.clone();
         move |_, _, cx| apply_network(&fields, &model, cx)
     });
+    let https = state.ui.pending_https.unwrap_or(snapshot.settings.https);
     let fingerprint = snapshot.fingerprint.clone();
     let copy_label = if state.ui.copied == Some(Copied::Fingerprint) {
         "app.copied"
@@ -810,7 +1197,24 @@ fn network(
         .child(field("app.allowList", &inputs.allow, "allow"))
         .child(field("app.blockList", &inputs.block, "block"))
         .child(note(tr(lang, "app.patternsHint"), theme))
-        .children(error_line(state, Section::Network, theme))
+        .child(
+            div()
+                .id("https")
+                .cursor_pointer()
+                .flex()
+                .items_center()
+                .gap_2()
+                .mirror(lang.is_rtl())
+                .child(label(tr(lang, "settingsTab.network.encryption"), theme))
+                .child(switch(https, theme))
+                .on_click(on_click(model, move |m, cx| {
+                    m.ui.pending_https = Some(!https);
+                    cx.notify();
+                })),
+        )
+        .when(!https, |this| {
+            this.child(warning(tr(lang, "app.httpsWarning"), theme))
+        })
         .child(row(lang.is_rtl()).child(apply))
         .child(note(tr(lang, "app.restartNote"), theme))
         // The whole value, broken into lines: it has no spaces to wrap at.

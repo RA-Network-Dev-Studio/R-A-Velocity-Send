@@ -211,6 +211,10 @@ impl LsHttpClientV3 {
     ///
     /// `cancel` is a cancellation token; cancelling it aborts the upload with
     /// [`ClientError::Cancelled`].
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "retain the public wire client API"
+    )]
     pub async fn upload(
         &self,
         protocol: ProtocolType,
