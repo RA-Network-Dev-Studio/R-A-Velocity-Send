@@ -43,7 +43,7 @@ macro_rules! locale {
 }
 
 const LOCALES: &[Locale] = &[
-    locale!("ar"),
+    locale!("ar", ext),
     locale!("az"),
     locale!("be"),
     locale!("bg"),

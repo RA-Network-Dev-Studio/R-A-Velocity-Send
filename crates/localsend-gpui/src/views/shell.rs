@@ -231,7 +231,7 @@ impl Render for RootView {
             } else {
                 start.elapsed().as_secs_f32()
             };
-            if t < 1.8 {
+            if t < dialogs::YEAR_DURATION && window.is_visible() {
                 window.request_animation_frame();
             }
             dialog = Some(dialogs::celebrate(
