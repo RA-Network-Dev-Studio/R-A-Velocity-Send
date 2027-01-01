@@ -153,10 +153,31 @@ pub fn restart(verified: &Verified, version: &str) -> anyhow::Result<()> {
         Some(verified.name.as_str()) == package_name(cfg!(target_arch = "x86_64"), installed),
         "Package mode changed"
     );
+    worker()?
+        .env("VELOCITY_RECOVER", "no")
+        .env("VELOCITY_ACK", uuid::Uuid::new_v4().to_string())
+        .env("VELOCITY_VERSION", version)
+        .env(
+            "VELOCITY_PACKAGE",
+            verified.folder.path().join(&verified.name),
+        )
+        .env("VELOCITY_DIGEST", &verified.digest)
+        .env("VELOCITY_TARGET", exe)
+        .env("VELOCITY_INSTALLED", if installed { "yes" } else { "no" })
+        .spawn()?;
+    Ok(())
+}
+
+fn worker() -> anyhow::Result<std::process::Command> {
     let data = localsend_core::paths::AppPaths::system()
         .context("Missing app directory")?
         .data_dir;
-    let mut worker = std::process::Command::new("powershell.exe");
+    let mut worker = std::process::Command::new(
+        std::path::PathBuf::from(
+            std::env::var_os("SystemRoot").context("Missing Windows directory")?,
+        )
+        .join(r"System32\WindowsPowerShell\v1.0\powershell.exe"),
+    );
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -170,18 +191,35 @@ pub fn restart(verified: &Verified, version: &str) -> anyhow::Result<()> {
             include_str!("update.ps1"),
         ])
         .env("VELOCITY_PARENT", std::process::id().to_string())
-        .env("VELOCITY_ACK", uuid::Uuid::new_v4().to_string())
-        .env("VELOCITY_VERSION", version)
-        .env("VELOCITY_DATA", data)
-        .env(
-            "VELOCITY_PACKAGE",
-            verified.folder.path().join(&verified.name),
-        )
-        .env("VELOCITY_DIGEST", &verified.digest)
+        .env("VELOCITY_DATA", data);
+    Ok(worker)
+}
+
+// A crashed worker leaves an unlocked journal. Never replace an image
+// while this instance is still mapped or a live worker owns the journal.
+pub fn recover_interrupted() -> anyhow::Result<bool> {
+    if !publisher_configured() || !cfg!(windows) {
+        return Ok(false);
+    }
+    let exe = std::env::current_exe()?;
+    let mut backup = exe.clone().into_os_string();
+    backup.push(".velocity-rollback");
+    let marker = std::path::PathBuf::from(backup).join("pending");
+    if !marker.try_exists()? {
+        return Ok(false);
+    }
+    match std::fs::File::open(marker) {
+        Ok(_) => {}
+        Err(e) if e.raw_os_error() == Some(32) => return Ok(false),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+        Err(e) => return Err(e.into()),
+    }
+    worker()?
         .env("VELOCITY_TARGET", exe)
-        .env("VELOCITY_INSTALLED", if installed { "yes" } else { "no" })
+        .env("VELOCITY_RECOVER", "yes")
+        .env_remove("VELOCITY_ACK")
         .spawn()?;
-    Ok(())
+    Ok(true)
 }
 
 pub fn confirm_startup() -> bool {
@@ -367,7 +405,11 @@ mod tests {
     #[test]
     fn requires_both_exact_digest_and_signed_manifest() {
         let p = package();
-        let signer = SigningKey::from_bytes(&[27; 32]);
+        let mut seed = [0; 32];
+        for chunk in seed.as_chunks_mut::<16>().0 {
+            chunk.copy_from_slice(uuid::Uuid::new_v4().as_bytes());
+        }
+        let signer = SigningKey::from_bytes(&seed);
         let key = hex(&signer.verifying_key().to_bytes());
         let sig=signer.sign(format!("R&A Velocity Send\nv2.4.0\nwindows-x86_64\nra-velocity-send-portable.exe\n3\n{}\n",p.digest).as_bytes()).to_bytes();
         assert!(verify(&p, "2.4.0", &p.digest, Some(&key), &sig).is_ok());

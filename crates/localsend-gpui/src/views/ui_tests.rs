@@ -223,6 +223,22 @@ fn drop_type_probe_favorite_and_send_with_a_pin(cx: &mut TestAppContext) {
         })
     });
     cx.run_until_parked();
+    // The live PIN exchange must keep the updater from taking the lock.
+    use crate::updater::{Phase, ReleaseInfo, UpdateStatus, Verified};
+    model.update(cx, |m, cx| {
+        m.ui.update = UpdateStatus::Available(ReleaseInfo {
+            version: "99.0.0".into(),
+            html_url: String::new(),
+            package: None,
+        });
+        m.ui.phase = Some(Phase::Ready(std::sync::Arc::new(Verified {
+            folder: tempfile::tempdir().unwrap(),
+            name: "inert".into(),
+            digest: String::new(),
+        })));
+        m.install_update(cx);
+        assert!(matches!(m.ui.phase, Some(Phase::Waiting(_))));
+    });
     cx.simulate_input("2468");
     cx.simulate_keystrokes("enter");
     wait(cx, "the transfer", |_| {
@@ -230,6 +246,12 @@ fn drop_type_probe_favorite_and_send_with_a_pin(cx: &mut TestAppContext) {
             .transfers
             .first()
             .is_some_and(|t| t.state == TransferState::Completed)
+    });
+    wait(cx, "handoff to the disabled installer", |cx| {
+        model.read_with(
+            cx,
+            |m, _| matches!(&m.ui.phase,Some(Phase::Error(e)) if e=="Installation disabled"),
+        )
     });
     let downloads = temp.0.join("receiver/downloads");
     assert_eq!(std::fs::read(downloads.join("note.txt")).unwrap(), b"hi");

@@ -326,15 +326,16 @@ impl AppModel {
             {
                 return;
             }
+            let mut awaiting_startup = true;
             // Redraw on every state change until the engine or the view goes.
             loop {
                 let snapshot = state.borrow_and_update().clone();
                 let updated = this.update(cx, |model, cx| {
-                    if matches!(model.connection, Connection::Starting)
-                        && matches!(snapshot.server, ServerStatus::Running { .. })
-                        && updater::confirm_startup()
-                    {
-                        model.ui.update = UpdateStatus::Updated;
+                    if awaiting_startup && matches!(snapshot.server, ServerStatus::Running { .. }) {
+                        awaiting_startup = false;
+                        if updater::confirm_startup() {
+                            model.ui.update = UpdateStatus::Updated;
+                        }
                     }
                     model.ui.check_probe(&snapshot);
                     model.connection = Connection::Ready(Box::new(snapshot));
