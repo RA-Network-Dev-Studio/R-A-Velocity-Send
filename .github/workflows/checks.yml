@@ -27,7 +27,7 @@ jobs:
         run: rustup show active-toolchain
       - uses: Swatinem/rust-cache@v2
         with:
-          key: ${{ runner.os }}-x86_64-pc-windows-msvc-${{ matrix.job }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
+          key: ${{ runner.os }}-x86_64-pc-windows-msvc-${{ matrix.job }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock', '.cargo/config.toml') }}
       - if: matrix.job == 'quality'
         run: cargo fmt --all -- --check
       - if: matrix.job == 'quality'
